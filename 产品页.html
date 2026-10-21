@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>模板处理工具 · 把立体感从模板里刮掉</title>
+<style>
+  :root{
+    --paper:#F4EEE2;
+    --paper-2:#EBE2D0;
+    --paper-3:#E2D6BF;
+    --ink:#1D1A15;
+    --ink-2:#3D372D;
+    --ink-3:#6B6355;
+    --amber:#C4661B;
+    --amber-lt:#E08A2E;
+    --sand:#D3BC94;
+    --sand-lt:#E4D5B7;
+    --line:rgba(29,26,21,.22);
+    --line-soft:rgba(29,26,21,.10);
+    --serif:"Songti SC","STSong","STZhongsong","SimSun","Noto Serif SC",Georgia,"Times New Roman",serif;
+    --sans:"Inter","HarmonyOS Sans SC","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+    --mono:"JetBrains Mono","SF Mono","Cascadia Mono",Consolas,"Courier New",monospace;
+    --shadow:7px 7px 0 var(--ink);
+    --shadow-sm:4px 4px 0 var(--ink);
+  }
+
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:var(--sans);
+    font-size:16px;
+    line-height:1.75;
+    -webkit-font-smoothing:antialiased;
+    overflow-x:hidden;
+  }
+
+  /* 纸纹噪点：全局铺一层颗粒，压住屏幕的塑料感 */
+  body::before{
+    content:"";
+    position:fixed;inset:0;
+    z-index:9000;
+    pointer-events:none;
+    opacity:.14;
+    mix-blend-mode:multiply;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  /* 暖色径向光斑：只在两角透一点温度 */
+  body::after{
+    content:"";
+    position:fixed;inset:0;
+    z-index:0;
+    pointer-events:none;
+    background:
+      radial-gradient(circle at 12% 4%, rgba(224,138,46,.20), transparent 42%),
+      radial-gradient(circle at 88% 76%, rgba(211,188,148,.34), transparent 46%);
+  }
+
+  ::selection{background:var(--amber-lt);color:var(--ink)}
+
+  a{color:inherit;text-decoration:none}
+  img,svg{display:block}
+
+  .wrap{
+    width:min(1180px,calc(100% - 48px));
+    margin-inline:auto;
+    position:relative;
+    z-index:2;
+  }
+
+  /* ---------- 通用排版件 ---------- */
+  .mono{
+    font-family:var(--mono);
+    font-size:.7rem;
+    letter-spacing:.16em;
+    text-transform:uppercase;
+    font-weight:500;
+  }
+  .serif{font-family:var(--serif);font-weight:700;letter-spacing:.01em}
+
+  .ticket{
+    display:inline-flex;align-items:center;gap:.55em;
+    padding:.42em .85em;
+    background:var(--sand-lt);
+    border:1px solid var(--ink);
+    font-family:var(--mono);
+    font-size:.66rem;letter-spacing:.18em;text-transform:uppercase;
+    position:relative;
+    white-space:nowrap;
+  }
+  .ticket::before,.ticket::after{
+    content:"";position:absolute;top:50%;width:7px;height:7px;border-radius:50%;
+    background:var(--paper);transform:translateY(-50%);
+  }
+  .ticket::before{left:-4px}
+  .ticket::after{right:-4px}
+  .ticket--dark{background:var(--amber);border-color:var(--ink);color:#fff8ec}
+
+  .spark{width:1.1em;height:1.1em;fill:var(--amber);flex:none}
+  .spark--ink{fill:var(--ink)}
+  .spark--paper{fill:var(--paper)}
+
+  .ring{position:absolute;fill:none;stroke:var(--ink);stroke-width:1.4;stroke-dasharray:3 9;opacity:.42;pointer-events:none}
+
+  .wave{
+    position:absolute;left:0;bottom:-.18em;width:100%;height:.34em;
+    color:var(--amber);overflow:visible;
+  }
+
+  .rule{flex:1;border-top:1px solid var(--ink);opacity:.5;margin-top:.55em}
+
+  /* ---------- 顶部 ---------- */
+  .top{
+    position:sticky;top:0;z-index:100;
+    background:var(--paper);
+    border-bottom:1px solid var(--ink);
+  }
+  .top-in{
+    display:flex;align-items:center;gap:2rem;
+    padding:.85rem 0;
+  }
+  .brand{display:flex;align-items:center;gap:.6rem;font-family:var(--serif);font-weight:700;font-size:1.05rem}
+  .brand .spark{width:1.35em;height:1.35em}
+  .nav{display:flex;gap:1.6rem;margin-left:auto}
+  .nav a{
+    font-family:var(--mono);font-size:.7rem;letter-spacing:.16em;text-transform:uppercase;
+    padding-bottom:2px;border-bottom:1px solid transparent;transition:border-color .18s,color .18s;
+  }
+  .nav a:hover{border-bottom-color:var(--amber);color:var(--amber)}
+
+  /* ---------- 英雄区：故意不对称 ---------- */
+  .hero{
+    display:grid;
+    grid-template-columns:repeat(12,1fr);
+    gap:0 24px;
+    padding:clamp(48px,7vw,92px) 0 clamp(40px,6vw,72px);
+    position:relative;
+  }
+  .hero-copy{grid-column:1 / span 7;position:relative;z-index:3}
+  .hero-kicker{display:flex;align-items:center;gap:.9rem;margin-bottom:2.2rem}
+  .hero-kicker .line{width:56px;height:1px;background:var(--ink);opacity:.55}
+
+  h1{
+    font-family:var(--serif);
+    font-weight:700;
+    font-size:clamp(2.7rem,6.6vw,5.4rem);
+    line-height:1.04;
+    letter-spacing:-.01em;
+    margin-bottom:.42em;
+  }
+  h1 .u{position:relative;display:inline-block;white-space:nowrap}
+  h1 .u .wave{bottom:-.06em}
+
+  .lede{
+    max-width:33ch;
+    font-size:1.02rem;
+    color:var(--ink-2);
+    line-height:1.95;
+    margin-bottom:2.4rem;
+  }
+  .lede strong{font-weight:600;color:var(--ink);border-bottom:2px solid var(--amber-lt)}
+
+  .actions{display:flex;align-items:center;gap:1.4rem;flex-wrap:wrap}
+  .btn{
+    display:inline-flex;align-items:center;gap:.6em;
+    padding:.9em 1.5em;
+    background:var(--amber);
+    color:#FFF8EC;
+    border:1px solid var(--ink);
+    font-family:var(--mono);font-size:.74rem;letter-spacing:.14em;text-transform:uppercase;
+    box-shadow:var(--shadow-sm);
+    transition:transform .12s ease,box-shadow .12s ease;
+  }
+  .btn:hover{transform:translate(-2px,-2px);box-shadow:7px 7px 0 var(--ink)}
+  .btn:active{transform:translate(4px,4px);box-shadow:1px 1px 0 var(--ink)}
+  .link{
+    font-family:var(--mono);font-size:.72rem;letter-spacing:.14em;text-transform:uppercase;
+    border-bottom:1px solid var(--ink);padding-bottom:3px;transition:color .18s,border-color .18s;
+  }
+  .link:hover{color:var(--amber);border-color:var(--amber)}
+
+  /* 票据卡片：右下偏移，打破对称 */
+  .hero-card{
+    grid-column:9 / span 4;
+    align-self:start;
+    margin-top:clamp(8px,4vw,54px);
+    position:relative;
+    z-index:2;
+  }
+  .ticket-card{
+    background:var(--paper-2);
+    border:1px solid var(--ink);
+    box-shadow:var(--shadow);
+    padding:1.5rem 1.5rem 1.15rem;
+    transition:transform .14s ease,box-shadow .14s ease;
+  }
+  .ticket-card:hover{transform:translate(-2px,-2px);box-shadow:10px 10px 0 var(--ink)}
+  .ticket-head{
+    display:flex;justify-content:space-between;align-items:center;
+    padding-bottom:.9rem;border-bottom:1px dashed var(--line);margin-bottom:.4rem;
+  }
+  .ticket-row{
+    display:flex;align-items:baseline;justify-content:space-between;
+    padding:.62rem 0;border-bottom:1px solid var(--line-soft);
+  }
+  .ticket-row:last-of-type{border-bottom:0}
+  .ticket-row dt{font-size:.82rem;color:var(--ink-2)}
+  .ticket-row dd{
+    font-family:var(--serif);font-weight:700;font-size:1.65rem;
+    font-variant-numeric:tabular-nums;line-height:1;
+  }
+  .ticket-row dd small{font-family:var(--mono);font-size:.6rem;font-weight:500;color:var(--ink-3);margin-left:.35em}
+  .ticket-foot{
+    margin-top:.9rem;padding-top:.8rem;border-top:1px solid var(--ink);
+    font-family:var(--mono);font-size:.6rem;letter-spacing:.14em;color:var(--ink-3);
+    display:flex;justify-content:space-between;
+  }
+  .hero-card .ring{width:150px;height:150px;right:-52px;top:-46px;z-index:-1}
+  .hero .spark-abs{position:absolute;width:26px;height:26px}
+  .hero .spark-a{left:64%;top:6%}
+  .hero .spark-b{left:4%;bottom:12%;width:17px;height:17px;opacity:.65}
+
+  /* ---------- 衬线大字传送带 ---------- */
+  .marquee{
+    border-top:1px solid var(--ink);
+    border-bottom:1px solid var(--ink);
+    background:var(--paper-2);
+    overflow:hidden;
+    padding:1.1rem 0;
+    position:relative;
+    z-index:2;
+  }
+  .marquee-track{
+    display:flex;align-items:center;gap:2.4rem;width:max-content;
+    animation:slide 34s linear infinite;
+  }
+  .marquee:hover .marquee-track{animation-play-state:paused}
+  .marquee span{
+    font-family:var(--serif);font-weight:700;
+    font-size:clamp(1.7rem,3.4vw,2.7rem);
+    line-height:1;white-space:nowrap;
+    color:var(--ink);
+  }
+  .marquee span:nth-child(4n+1){color:var(--amber)}
+  .marquee .spark{width:.7em;height:.7em}
+  @keyframes slide{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+
+  /* ---------- 分区标题：印刷式 ---------- */
+  .sec{padding:clamp(56px,8vw,104px) 0}
+  .sec-head{display:flex;align-items:baseline;gap:1rem;margin-bottom:clamp(28px,4vw,52px)}
+  .sec-no{
+    font-family:var(--mono);font-size:.72rem;letter-spacing:.2em;color:var(--amber);
+    padding-top:.3em;
+  }
+  h2{
+    font-family:var(--serif);font-weight:700;
+    font-size:clamp(1.7rem,3.4vw,2.6rem);line-height:1.2;
+  }
+  .sec-head .rule{margin-top:0;margin-bottom:.35em}
+
+  /* ---------- 编号卡片：错落栅格 ---------- */
+  .cards{
+    display:grid;
+    grid-template-columns:repeat(4,1fr);
+    gap:26px 22px;
+  }
+  .card{
+    background:var(--paper);
+    border:1px solid var(--ink);
+    padding:1.55rem 1.35rem 1.5rem;
+    position:relative;
+    transition:transform .14s ease,box-shadow .14s ease;
+    box-shadow:var(--shadow-sm);
+  }
+  .card:hover{transform:translate(-3px,-3px);box-shadow:8px 8px 0 var(--ink)}
+  .card:active{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--ink)}
+  .card:nth-child(even){transform:translateY(26px)}
+  .card:nth-child(even):hover{transform:translate(-3px,23px);box-shadow:8px 8px 0 var(--ink)}
+  .card:nth-child(even):active{transform:translate(3px,29px);box-shadow:1px 1px 0 var(--ink)}
+  .card-no{
+    font-family:var(--serif);font-weight:700;font-size:2.5rem;line-height:1;
+    color:var(--sand);letter-spacing:.02em;display:block;margin-bottom:.5rem;
+    font-variant-numeric:tabular-nums;
+  }
+  .card h3{
+    font-family:var(--serif);font-weight:700;font-size:1.22rem;
+    margin-bottom:.55rem;letter-spacing:.01em;
+  }
+  .card p{font-size:.87rem;line-height:1.85;color:var(--ink-2)}
+  .card code{
+    font-family:var(--mono);font-size:.78em;
+    background:var(--sand-lt);border:1px solid var(--line-soft);
+    padding:.08em .35em;white-space:nowrap;
+  }
+  .card .ticket{position:absolute;top:-11px;right:12px;background:var(--paper);font-size:.58rem;padding:.3em .6em}
+
+  /* ---------- 深色反白区块 ---------- */
+  .dark{
+    background:var(--ink);
+    color:var(--paper);
+    border-top:1px solid var(--ink);
+    border-bottom:1px solid var(--ink);
+    position:relative;
+    overflow:hidden;
+    z-index:2;
+  }
+  .dark .ring{stroke:var(--sand);opacity:.3}
+  .dark-in{
+    display:grid;grid-template-columns:1.15fr .85fr;gap:clamp(32px,5vw,64px);
+    padding:clamp(56px,7vw,96px) 0;
+    align-items:start;
+    position:relative;z-index:2;
+  }
+  .dark h2{color:var(--paper);margin-bottom:1.1rem}
+  .dark .sec-no{color:var(--amber-lt)}
+  .dark p.intro{color:#C9BFAC;font-size:.95rem;max-width:44ch;line-height:1.95;margin-bottom:2.2rem}
+
+  .fields{border-top:1px solid rgba(244,238,226,.28)}
+  .field{
+    display:grid;grid-template-columns:1.1fr .9fr 2.1fr;gap:1rem;align-items:baseline;
+    padding:.95rem 0;border-bottom:1px solid rgba(244,238,226,.16);
+    transition:background .18s;
+  }
+  .field:hover{background:rgba(244,238,226,.05)}
+  .field .name{font-family:var(--mono);font-size:.76rem;letter-spacing:.06em;color:var(--paper)}
+  .field .hex{font-family:var(--serif);font-weight:700;font-size:1.02rem;color:var(--amber-lt);font-variant-numeric:tabular-nums}
+  .field .desc{font-size:.78rem;color:#B4A996;line-height:1.6}
+  .field .sw{width:14px;height:14px;border:1px solid rgba(244,238,226,.55);display:inline-block;margin-right:.55em;vertical-align:-2px}
+
+  /* 交互样本 */
+  .demo{
+    background:var(--paper);
+    color:var(--ink);
+    border:1px solid var(--ink);
+    box-shadow:8px 8px 0 var(--amber);
+    padding:1.3rem;
+    position:relative;
+    margin-top:3.2rem;
+  }
+  .demo .ticket{position:absolute;top:-11px;left:14px;background:var(--amber);color:#FFF8EC;border-color:var(--ink)}
+  .specimen{
+    height:172px;border:1px solid var(--ink);
+    background:linear-gradient(90deg,#7C7466 0%,#D8D3C6 48%,#7C7466 100%);
+    transition:background .5s cubic-bezier(.2,.8,.3,1);
+    margin:.35rem 0 1rem;
+    position:relative;
+  }
+  .specimen.is-flat{background:#FFFFFF}
+  .specimen::after{
+    content:"";
+    position:absolute;inset:0;
+    border:6px solid transparent;
+    box-shadow:inset 0 0 0 1px rgba(29,26,21,.06);
+  }
+  .demo-cap{font-family:var(--mono);font-size:.64rem;letter-spacing:.1em;color:var(--ink-3);line-height:1.9}
+  .demo-cap b{color:var(--ink);font-weight:600}
+  .demo-btn{
+    display:inline-flex;align-items:center;gap:.5em;
+    margin-top:.95rem;
+    padding:.65em 1.1em;
+    background:var(--ink);color:var(--paper);
+    border:1px solid var(--ink);
+    font-family:var(--mono);font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;
+    box-shadow:4px 4px 0 var(--amber);
+    transition:transform .12s ease,box-shadow .12s ease;
+    cursor:pointer;
+  }
+  .demo-btn:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--amber)}
+  .demo-btn:active{transform:translate(3px,3px);box-shadow:1px 1px 0 var(--amber)}
+
+  /* ---------- FAQ：报纸双线 ---------- */
+  .faq{border-top:4px double var(--ink)}
+  .faq details{border-bottom:1px solid var(--line);transition:background .2s}
+  .faq details + details{border-top:1px solid var(--line-soft)}
+  .faq details:last-child{border-bottom:4px double var(--ink)}
+  .faq details:hover{background:rgba(211,188,148,.16)}
+  .faq summary{
+    display:flex;align-items:baseline;gap:1.2rem;
+    padding:1.35rem .4rem 1.35rem 0;
+    cursor:pointer;list-style:none;
+    font-family:var(--serif);font-weight:700;font-size:1.08rem;
+  }
+  .faq summary::-webkit-details-marker{display:none}
+  .faq .q-no{font-family:var(--mono);font-size:.66rem;letter-spacing:.14em;color:var(--amber);flex:none;padding-top:.2em}
+  .faq .mark{
+    margin-left:auto;flex:none;width:18px;height:18px;position:relative;top:.18em;
+  }
+  .faq .mark::before,.faq .mark::after{
+    content:"";position:absolute;background:var(--ink);transition:transform .22s,opacity .22s;
+  }
+  .faq .mark::before{left:0;top:8px;width:18px;height:1.5px}
+  .faq .mark::after{left:8px;top:0;width:1.5px;height:18px}
+  .faq details[open] .mark::after{transform:rotate(90deg);opacity:0}
+  .faq .a{
+    padding:0 3rem 1.6rem 3.4rem;
+    color:var(--ink-2);font-size:.9rem;line-height:1.95;max-width:72ch;
+  }
+  .faq .a code{
+    font-family:var(--mono);font-size:.8em;background:var(--sand-lt);
+    padding:.1em .4em;border:1px solid var(--line);
+  }
+
+  /* ---------- 页脚 ---------- */
+  .foot{
+    border-top:1px solid var(--ink);
+    background:var(--paper-2);
+    position:relative;z-index:2;
+    padding:2.6rem 0 2.2rem;
+  }
+  .foot-in{display:flex;flex-wrap:wrap;gap:1.6rem;justify-content:space-between;align-items:flex-end}
+  .foot .brand{font-size:1.25rem}
+  .foot .meta{font-family:var(--mono);font-size:.64rem;letter-spacing:.13em;color:var(--ink-3);line-height:2.1}
+  .foot .stamp{
+    border:1px solid var(--ink);padding:.5rem .8rem;
+    font-family:var(--mono);font-size:.6rem;letter-spacing:.16em;
+    transform:rotate(-2.5deg);
+    background:var(--paper);
+    box-shadow:3px 3px 0 var(--ink);
+  }
+
+  /* ---------- 响应式 ---------- */
+  @media (max-width:980px){
+    .hero-copy{grid-column:1 / -1}
+    .hero-card{grid-column:1 / -1;max-width:420px;margin-top:2.6rem}
+    .cards{grid-template-columns:repeat(2,1fr)}
+    .card:nth-child(even){transform:none}
+    .card:nth-child(even):hover{transform:translate(-3px,-3px)}
+    .dark-in{grid-template-columns:1fr}
+    .nav{display:none}
+  }
+  @media (max-width:620px){
+    .wrap{width:calc(100% - 32px)}
+    .cards{grid-template-columns:1fr;gap:22px}
+    .field{grid-template-columns:1fr;gap:.25rem;padding:.85rem 0}
+    .field .desc{margin-bottom:.3rem}
+    .faq .a{padding-left:0}
+    h1{font-size:clamp(2.2rem,9vw,3rem)}
+  }
+
+  @media (prefers-reduced-motion:reduce){
+    html{scroll-behavior:auto}
+    .marquee-track{animation:none}
+    *{transition-duration:.01ms !important}
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="star8" viewBox="0 0 24 24">
+    <path d="M12 0c0 6.63 5.37 12 12 12-6.63 0-12 5.37-12 12 0-6.63-5.37-12-12-12C6.63 12 12 6.63 12 0Z"/>
+    <path d="M12 0c0 6.63 5.37 12 12 12-6.63 0-12 5.37-12 12 0-6.63-5.37-12-12-12C6.63 12 12 6.63 12 0Z" transform="rotate(45 12 12)" opacity=".55"/>
+  </symbol>
+</svg>
+
+<header class="top">
+  <div class="wrap top-in">
+    <div class="brand">
+      <svg class="spark"><use href="#star8"/></svg>
+      模板处理工具
+    </div>
+    <nav class="nav">
+      <a href="#works">它做什么</a>
+      <a href="#fields">四个颜色</a>
+      <a href="#faq">常见问题</a>
+    </nav>
+    <span class="ticket">NO.04 / SDFF</span>
+  </div>
+</header>
+
+<main>
+
+  <!-- 英雄区 -->
+  <section class="wrap hero">
+    <div class="hero-copy">
+      <div class="hero-kicker">
+        <span class="mono">VisualField · DCS 模板</span>
+        <span class="line"></span>
+      </div>
+
+      <h1>
+        把立体感，<br>
+        从模板里 <span class="u">刮掉<svg class="wave" viewBox="0 0 240 14" preserveAspectRatio="none" aria-hidden="true"><path d="M3 9C22 3 39 12 58 7.5S98 2 118 8s41 4 60-1.5 43-4 59 1.5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg></span>。
+      </h1>
+
+      <p class="lede">
+        一个只做四件事的小工具：读懂 SDFF、改四个颜色、抹平渐变、另存副本。
+        它不联网、不装依赖，也<strong>从不碰你的源文件</strong>。
+      </p>
+
+      <div class="actions">
+        <a class="btn" href="#works">看它怎么工作
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="M1 6h10M6.5 1.5 11 6l-4.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+        <a class="link" href="#faq">先看几个疑问</a>
+      </div>
+
+      <svg class="spark spark-abs spark-a" viewBox="0 0 24 24" aria-hidden="true"><use href="#star8"/></svg>
+      <svg class="spark spark-abs spark-b" viewBox="0 0 24 24" aria-hidden="true"><use href="#star8"/></svg>
+    </div>
+
+    <aside class="hero-card">
+      <svg class="ring" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96"/></svg>
+      <div class="ticket-card">
+        <div class="ticket-head">
+          <span class="mono">工具清单</span>
+          <svg class="spark spark--ink" style="width:14px;height:14px" aria-hidden="true"><use href="#star8"/></svg>
+        </div>
+        <dl>
+          <div class="ticket-row"><dt>颜色字段</dt><dd>04<small>个</small></dd></div>
+          <div class="ticket-row"><dt>支持格式</dt><dd>02<small>种</small></dd></div>
+          <div class="ticket-row"><dt>第三方依赖</dt><dd>00<small>项</small></dd></div>
+          <div class="ticket-row"><dt>覆盖源文件</dt><dd>0<small>次</small></dd></div>
+        </dl>
+        <div class="ticket-foot">
+          <span>v0.4 · STANDALONE</span>
+          <span>纯 STDLIB</span>
+        </div>
+      </div>
+    </aside>
+  </section>
+
+  <!-- 衬线大字传送带 -->
+  <div class="marquee" aria-hidden="true">
+    <div class="marquee-track">
+      <span>去3D化</span><svg class="spark" viewBox="0 0 24 24"><use href="#star8"/></svg>
+      <span>四个颜色</span><svg class="spark" viewBox="0 0 24 24"><use href="#star8"/></svg>
+      <span>只看矢量</span><svg class="spark" viewBox="0 0 24 24"><use href="#star8"/></svg>
+      <span>另存副本</span><svg class="spark" viewBox="0 0 24 24"><use href="#star8"/></svg>
+      <span>去3D化</span><svg class="spark" viewBox="0 0 24 24"><use href="#star8"/></svg>
+      <span>四个颜色</span><svg class="spark" viewBox="0 0 24 24"><use href="#star8"/></svg>
+      <span>只看矢量</span><svg class="spark" viewBox="0 0 24 24"><use href="#star8"/></svg>
+      <span>另存副本</span><svg class="spark" viewBox="0 0 24 24"><use href="#star8"/></svg>
+    </div>
+  </div>
+
+  <!-- 四个动作 -->
+  <section class="wrap sec" id="works">
+    <div class="sec-head">
+      <span class="sec-no">01</span>
+      <h2>它只做四件事</h2>
+      <span class="rule"></span>
+    </div>
+
+    <div class="cards">
+      <article class="card">
+        <span class="ticket">STEP</span>
+        <span class="card-no">01</span>
+        <h3>读懂文件</h3>
+        <p>自动分辨 SDFF 与 OLE2 两种容器，把图元树摊开，告诉你里面有多少个形状、哪些颜色字段真实存在。</p>
+      </article>
+
+      <article class="card">
+        <span class="ticket">STEP</span>
+        <span class="card-no">02</span>
+        <h3>改四个颜色</h3>
+        <p>只动 <code>backColor</code>、<code>edgeColor</code>、<code>foreColor</code>、<code>fontColor</code>。文件里没有的字段，它不会凭空造。</p>
+      </article>
+
+      <article class="card">
+        <span class="ticket">STEP</span>
+        <span class="card-no">03</span>
+        <h3>抹平渐变</h3>
+        <p>一键把面填充与前景色同时推白，让 VF 的立体渐变退成一张纸，只留一圈描边。</p>
+      </article>
+
+      <article class="card">
+        <span class="ticket">STEP</span>
+        <span class="card-no">04</span>
+        <h3>另存副本</h3>
+        <p>结果写到独立的输出目录，文件名加后缀。原模板永远停在原地，改坏了也没有代价。</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- 深色反白 -->
+  <section class="dark" id="fields">
+    <svg class="ring" style="width:230px;height:230px;right:-70px;top:-70px" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96"/></svg>
+    <svg class="ring" style="width:150px;height:150px;left:-56px;bottom:-40px" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96"/></svg>
+
+    <div class="wrap dark-in">
+      <div>
+        <div class="sec-head" style="margin-bottom:1.4rem">
+          <span class="sec-no">02</span>
+          <h2>四个颜色，就是全部</h2>
+          <span class="rule" style="border-color:rgba(244,238,226,.4)"></span>
+        </div>
+
+        <p class="intro">
+          VF 画一个面的时候，会沿着 <em>前景 → 背景 → 前景</em> 拉一道水平渐变，立体感就来自这里。
+          把两端和中间同时推白，渐变消失，画面变平——这就是「去3D化」的全部秘密。
+        </p>
+
+        <div class="fields">
+          <div class="field">
+            <span class="name">backColor</span>
+            <span class="hex"><span class="sw" style="background:#C8C0AE"></span>#C8C0AE</span>
+            <span class="desc">面填充主色，也是管线主色与箭头色</span>
+          </div>
+          <div class="field">
+            <span class="name">edgeColor</span>
+            <span class="hex"><span class="sw" style="background:#3A342A"></span>#3A342A</span>
+            <span class="desc">所有轮廓线的描边色</span>
+          </div>
+          <div class="field">
+            <span class="name">foreColor</span>
+            <span class="hex"><span class="sw" style="background:#7C7466"></span>#7C7466</span>
+            <span class="desc">前景色，渐变的两端，也是管线兜底描边</span>
+          </div>
+          <div class="field">
+            <span class="name">fontColor</span>
+            <span class="hex"><span class="sw" style="background:#1D1A15"></span>#1D1A15</span>
+            <span class="desc">文字与位号标签的颜色</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="demo">
+        <span class="ticket">TRY IT</span>
+        <div class="specimen" id="specimen" aria-hidden="true"></div>
+        <p class="demo-cap" id="demoCap">
+          backColor <b>#D8D3C6</b> · foreColor <b>#7C7466</b><br>
+          渐变两端深、中间浅 —— 这就是那层「立体」。
+        </p>
+        <button class="demo-btn" id="demoBtn" type="button" aria-pressed="false">
+          <svg class="spark spark--paper" style="width:10px;height:10px" viewBox="0 0 24 24" aria-hidden="true"><use href="#star8"/></svg>
+          <span id="demoLabel">去3D化</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- FAQ -->
+  <section class="wrap sec" id="faq">
+    <div class="sec-head">
+      <span class="sec-no">03</span>
+      <h2>动手前的几个疑问</h2>
+      <span class="rule"></span>
+    </div>
+
+    <div class="faq">
+      <details open>
+        <summary><span class="q-no">Q1</span>会不会把我的模板改坏？<span class="mark"></span></summary>
+        <div class="a">
+          不会。所有处理结果都写到输出目录下的新文件，文件名带 <code>_processed</code> 后缀，源文件从头到尾只读不写。
+          重名时会自动加序号，不会覆盖上一次的结果。
+        </div>
+      </details>
+
+      <details>
+        <summary><span class="q-no">Q2</span>为什么只有四个颜色字段？<span class="mark"></span></summary>
+        <div class="a">
+          因为另外两个（<code>fillColor</code> 与 <code>gradientEdgeColor</code>）在 VF 里实测不生效。
+          摆一个改了没反应的输入框，比不摆更让人困惑，所以它们被拿掉了。
+        </div>
+      </details>
+
+      <details>
+        <summary><span class="q-no">Q3</span>带渐变的模板，改 backColor 没反应？<span class="mark"></span></summary>
+        <div class="a">
+          这是 VF 的绘制优先级：只要图元上有 <code>lstFill</code>（两段以上色阶），渐变就会盖过单色填充。
+          这类模板需要先处理色阶本身，工具目前不支持，界面上会直接告诉你。
+        </div>
+      </details>
+
+      <details>
+        <summary><span class="q-no">Q4</span>OLE2 格式为什么不能保存？<span class="mark"></span></summary>
+        <div class="a">
+          OLE2 是复合文档容器，写回的风险远高于 SDFF。与其冒险产出一个半坏的文件，不如只让它读：
+          可以解析、可以预览，但不能改。界面上会标注「只读」。
+        </div>
+      </details>
+
+      <details>
+        <summary><span class="q-no">Q5</span>需要先装 Python 吗？<span class="mark"></span></summary>
+        <div class="a">
+          不需要。<code>模板处理工具.exe</code> 是打包好的单文件程序，双击就能开。
+          如果你更想跑源码，也可以装 Python 3.9+ 后双击 <code>启动.bat</code>。
+        </div>
+      </details>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <div>
+      <div class="brand">
+        <svg class="spark"><use href="#star8"/></svg>
+        模板处理工具
+      </div>
+      <p class="meta" style="margin-top:.6rem">
+        独立版 · v0.4 · 纯 Python 标准库<br>
+        SDFF 可读可写 / OLE2 只读预览
+      </p>
+    </div>
+    <div class="stamp">MADE ON PAPER</div>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var spec = document.getElementById('specimen');
+    var cap = document.getElementById('demoCap');
+    var btn = document.getElementById('demoBtn');
+    var label = document.getElementById('demoLabel');
+    var flat = false;
+
+    btn.addEventListener('click', function () {
+      flat = !flat;
+      spec.classList.toggle('is-flat', flat);
+      btn.setAttribute('aria-pressed', flat ? 'true' : 'false');
+      if (flat) {
+        cap.innerHTML = 'backColor <b>#FFFFFF</b> · foreColor <b>#FFFFFF</b><br>两端同白，渐变消失，只剩一圈描边。';
+        label.textContent = '还原';
+      } else {
+        cap.innerHTML = 'backColor <b>#D8D3C6</b> · foreColor <b>#7C7466</b><br>渐变两端深、中间浅 —— 这就是那层「立体」。';
+        label.textContent = '去3D化';
+      }
+    });
+  })();
+</script>
+</body>
+</html>
