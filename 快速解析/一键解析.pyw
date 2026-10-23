@@ -106,7 +106,6 @@ class OneClickApp:
         self.server_ok = False
         self.port = None
         self.canvas_url = None
-        self.opened_once = False
         self.last_out = None
         self.backend = None
         try:
@@ -756,34 +755,36 @@ class OneClickApp:
                 parts.append("PIC 原文件")
             summary = "，".join(parts) or "无"
 
+            # ---- 打开结果：**默认打开本地 HTML 总览** ----
+            # 本地服务仅作为「可编辑画布」的可选入口，不抢占默认打开动作。
+            # 同时仍把工作区挂到服务上，用户点「打开 Web 画布」时可编辑。
             if self.server_ok and self.backend is not None:
-                # 把本次输出目录挂到常驻服务上：Web 画布直接呈现这批画面
-                self.backend.set_workspace(str(out_p))
-                self._log(f"工作区已切到本次输出：{out_p}")
-                first = not self.opened_once
-                if first:
-                    self.opened_once = True
-                    webbrowser.open(self.canvas_url)
-                self._log(f"画布已{'打开' if first else '更新'} → {self.canvas_url}"
-                          "（切回浏览器标签即可看到）")
+                try:
+                    self.backend.set_workspace(str(out_p))
+                    self._log(f"工作区已切到本次输出：{out_p}")
+                    self._log(f"可编辑画布（手动打开）→ {self.canvas_url}")
+                except Exception as exc:
+                    self._log(f"[服务] 切换工作区失败：{exc}")
+
+            if html_path is not None:
+                # 默认路径：打开生成的静态 HTML 总览
+                self._log(f"HTML 总览已生成 → {html_path}")
+                hint = (f"\n可编辑画布（点击「打开 Web 画布」）：\n{self.canvas_url}"
+                        if self.server_ok and self.canvas_url else "")
                 self.root.after(0, lambda: messagebox.showinfo(
                     "一键处理完成",
                     f"{ok} 个页面处理完成（{summary}）。\n"
-                    f"可编辑画布：{self.canvas_url}"))
-            elif html_path is not None:
-                # 降级：没有本地服务，仍打开静态只读画布
-                self._log(f"静态画布已生成 → {html_path}")
-                self.root.after(0, lambda: messagebox.showinfo(
-                    "一键处理完成",
-                    f"{ok} 个页面处理完成（{summary}）。\n"
-                    f"（未启用本地服务）画布已在浏览器打开：\n{html_path}"))
+                    f"画布已在浏览器打开：\n{html_path}{hint}"))
                 webbrowser.open(html_path.as_uri())
             else:
                 # 未勾选 HTML，只提示输出目录
                 self._log(f"交付完成 → {out_p}")
+                hint = (f"\n\n可编辑画布：\n{self.canvas_url}"
+                        if self.server_ok and self.canvas_url else "")
                 self.root.after(0, lambda: messagebox.showinfo(
                     "一键处理完成",
-                    f"{ok} 个页面处理完成（{summary}）。\n输出目录：\n{out_p}"))
+                    f"{ok} 个页面处理完成（{summary}）。\n"
+                    f"输出目录：\n{out_p}{hint}"))
         except Exception as exc:
             self._set_status("失败")
             self._log(f"[失败] {exc}")
