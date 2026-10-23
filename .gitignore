@@ -1,4 +1,4 @@
-﻿# Python
+# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -9,12 +9,23 @@ dist/
 *.manifest
 *.spec.bak
 
+# 例外：快速解析的 Web 画布是预编译产物，仓库直接提供免 npm 构建
+!快速解析/web/frontend/dist/
+
 # 运行时产物
 output/
 temp/
 _MEI*/
 错误日志.txt
 *.log
+logs/
+PIC用例/
+_解析输出/
+*.ai_draft
+
+# Python 虚拟环境
+.venv/
+venv/
 
 # 编辑器 / 系统
 .vscode/
