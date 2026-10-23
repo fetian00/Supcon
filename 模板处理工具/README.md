@@ -1,33 +1,112 @@
 # 模板处理工具 LTS
 
-处理 SUPCON VisualField（DCS）`.template` 模板文件的 Windows 桌面工具：
-解析预览、批量改色、一键去3D化、缩略图同步。
+> VisualField `.template` 模板文件的解析、预览与批量改造工具
 
-纯 Python + tkinter 实现，**零第三方依赖**；解析与渲染核心自研，同时支持 SDFF 与 OLE2 两种容器格式。
+[![Version](https://img.shields.io/badge/version-LTS-brightgreen)]()
+[![Build](https://img.shields.io/badge/build-PyInstaller%20onefile-blue)]()
+[![Deps](https://img.shields.io/badge/runtime%20deps-zero-success)]()
 
-> **LTS 说明**：本版本为长期支持版，功能完整、行为稳定。
-> 已修复：缩略图渐变同步、批量输出目录权限回退、`.pic`/`.template` 取色差异。
+---
 
-## 功能
+## 概述
 
-- **解析预览**：点击文件即在应用内渲染 SVG，自动缩放适配窗口，无需浏览器
-- **改色**：`backColor` / `edgeColor` / `foreColor` / `fontColor` 四个有效颜色字段
-- **去3D化**：把 `backColor` 与 `foreColor` 同设白色，消除 VF 的
-  `foreColor(边缘) → backColor(中心) → foreColor(边缘)` 立体渐变，画面变平面
-- **缩略图同步**：改色后按新画面重渲染 `.template` 内嵌的 128×128 缩略图并写回，
-  导入 VF 后模板预览与改后画面一致
-- **批量处理**：文件列表按住左键拖动框选，右键批量「去3D化 / 按当前字段修改」
-- **安全另存**：结果写副本，源文件永不覆盖
+VisualField 的 `.template` 模板文件采用私有二进制容器，长期只能通过组态软件查看与
+修改。当需要**批量统一视觉风格**（例如将立体拟物化的模板改造成扁平化风格）时，
+手工逐个处理成本极高且易出错。
 
-## 使用
+本工具建立 `.template` 的完整解析模型，并提供可视化预览与批量改造流水线，
+使这类重复性工作转为一次性配置操作。
 
-### 直接运行（推荐）
+**核心能力**：
 
-下载 [`模板处理工具.exe`](模板处理工具.exe)，双击即可，无需安装 Python。
+- 双容器格式支持（SDFF 原生容器 / OLE2 复合文档）
+- 应用内即时预览，不依赖浏览器
+- 四个有效颜色字段的精确改写
+- 一键去3D化：从数据源头消除渐变
+- 缩略图同步：保证 VisualField 中的预览与改后画面一致
+- 批量框选处理，源文件永不覆盖
 
-> exe 启动时会在**自身所在目录**创建临时解压目录（`runtime_tmpdir='.'`），
-> 因此请放在可写的路径下（桌面、文档、U 盘均可），不要放进 `C:\Program Files\`。
-> 若遇权限问题，右键「以管理员身份运行」。
+---
+
+## 功能特性
+
+### 解析与预览
+
+点击文件列表即在应用内渲染，自动缩放适配窗口。渲染链路为
+`Document → SVG → tkinter Canvas`，纯 Python 实现，无需浏览器或图形库。
+
+支持的图元：`Rect` / `Ellipse` / `RoundRect` / `Polygon` / `Polyline` / `Chord` /
+`Line` / `Text` / `Group`，含线性渐变、GDI 网纹填充、贝塞尔与椭圆弧路径。
+
+### 颜色字段改写
+
+VisualField 中真正生效的颜色属性只有四个：
+
+| 字段 | 作用域 |
+|---|---|
+| `backColor` | 面填充主色、管线主色、箭头填充 |
+| `edgeColor` | 轮廓描边色 |
+| `foreColor` | 前景色、渐变端点色、管线兜底描边 |
+| `fontColor` | 文字颜色 |
+
+> `fillColor` 与 `gradientEdgeColor` 经全库实证为无效字段，不提供修改入口。
+
+### 去3D化
+
+VisualField 渲染面图元时按以下规则生成渐变：
+
+```
+foreColor (边缘)  →  backColor (中心)  →  foreColor (边缘)
+```
+
+两端色不同时呈现立体高光效果。**去3D化**即令 `backColor == foreColor`，
+使渐变退化消失，画面转为平面风格。本工具默认双字段同设 `#ffffff`。
+
+### 缩略图同步
+
+`.template` 的 `Image` 流内嵌一张 **128×128 / 32bpp** BMP，供 VisualField
+模板库预览使用。该缩略图与 `Shape` 流相互独立：
+
+| 操作 | VisualField 中的预览 |
+|---|---|
+| 仅修改颜色 | ❌ 仍显示旧的 3D 效果 |
+| 删除 `Image` 流 | ❌ 完全没有缩略图 |
+| **重写 BMP 像素** | ✅ 更新为改后画面 |
+
+因此正确做法是**按改后画面重新渲染缩略图并原地写回**。处理流程：
+
+1. 以改色后的文档渲染 SVG（`show_embedded=False`，避免画出内嵌位图占位框）
+2. 剥离页面灰底矩形
+3. 白色填充替换为极浅灰 `#ebebeb` —— 否则去3D化后的白色图元在白底上不可见
+4. 按图元包围盒等比缩放、居中、保留 6% 边距
+5. 描边按缩放比补偿加粗 —— 否则 1 世界单位的描边在 128px 下不足 1 设备像素，
+   会被抗锯齿稀释至不可见
+6. 无头 Chrome / Edge 以 4× 超采样渲染 → LANCZOS 降采样至 128×128 → 白底合成 → BMP 写回
+
+依赖 Pillow 与 Chrome/Edge；缺失时自动降级为「像素拍平」近似方案。
+
+### 批量处理
+
+文件列表支持按住左键拖动框选（跨行触发），右键菜单提供：
+
+- 批量去3D化
+- 按当前字段批量修改（复用右侧字段表的勾选与色值）
+- 打开输出文件夹
+
+结果统一输出，源文件永不覆盖。
+
+---
+
+## 使用方式
+
+### 可执行文件（推荐）
+
+下载 [`模板处理工具.exe`](模板处理工具.exe)，双击运行，无需安装 Python。
+
+> **部署注意**：exe 构建时配置 `runtime_tmpdir='.'`，启动时会在**自身所在目录**
+> 创建临时解压目录。请放置于可写路径（桌面 / 文档 / U 盘），
+> 避免放入 `C:\Program Files\` 等受保护目录。
+> 如遇权限拦截，可右键「以管理员身份运行」，或将程序加入杀毒软件白名单。
 
 ### 源码运行
 
@@ -35,75 +114,90 @@
 python 模板处理工具.pyw
 ```
 
-需要 Python 3.9+（含 tkinter，官方安装包默认自带）。
+依赖 Python 3.9+（官方安装包自带 tkinter）。
 
-## 缩略图同步（重要）
+### 作为库调用
 
-`.template` 文件里内嵌一张 128×128 的缩略图（Image 流），VF 的模板预览就用它。
+`sdff` 包可独立使用，不依赖 GUI：
 
-只改 Shape 颜色的话，模板内容变了但缩略图还是旧的 —— 导入 VF 后看到的预览仍是原来的 3D 效果。
+```python
+from sdff import load
+from sdff.render import to_svg
+from sdff.template_ops import process_template
 
-**解决办法**：勾选右侧「同步更新缩略图」（默认已勾选）。处理流程：
+# 解析 + 渲染
+doc = load("X.template")
+svg = to_svg(doc)
 
-1. 用改色后的文档渲染 SVG（`show_embedded=False`，不画内嵌位图占位框）
-2. 去掉页面灰底矩形
-3. 白色填充换成极浅灰 `#ebebeb`（否则去3D化后的白塔身在白底上看不见）
-4. 按图元包围盒等比缩放、居中、留 6% 边距
-5. 描边按缩放比加粗（避免 1px 描边被抗锯齿稀释）
-6. 无头 Chrome/Edge 渲染，4 倍超采样 → 缩到 128px → 白底合成 → BMP 写回 Image 流
+# 改色 + 缩略图同步 + 另存
+output, stats, count = process_template(
+    "X.template",
+    "./output",
+    {"backColor": "#ffffff", "foreColor": "#ffffff"},
+    raster_action="render",
+)
+```
 
-依赖 Pillow 与 Chrome/Edge；缺失时自动降级为「像素拍平」近似方案。
+---
 
-> **实测结论**：直接删掉 Image 流不可行 —— VF 里会没有缩略图。
-> 只改颜色也不行 —— 缩略图不变。必须重写 BMP 像素。
+## 输出目录
 
-## 批量输出目录
+「应用并另存」的输出目录可在界面底部指定，默认为 `output/template_processed/`。
 
-右键批量操作（去3D化 / 按当前字段修改）统一输出到 `桌面\模板处理结果\`。
+右键批量操作的输出目录优先级：
 
-若该目录不可写（安全软件拦截、策略限制等），自动按以下顺序回退：
+1. `桌面/模板处理结果/`
+2. `程序目录/output/batch/`
+3. `系统临时目录/模板处理结果/`
 
-1. `桌面\模板处理结果`
-2. `程序目录\output\batch`
-3. `系统临时目录\模板处理结果`
+每个候选路径都会**实际写入探针文件**验证可用性，不可写时自动降级并在日志中提示。
 
-每个候选都会实际写入探针文件验证，切换时在日志中提示。
+---
 
-## 自行打包
+## 构建
 
 ```bash
 pip install pyinstaller
 python -m PyInstaller --noconfirm 模板处理工具.spec
 ```
 
-产物在 `dist\模板处理工具.exe`，单文件、免环境、可直接分发。
+产物为 `dist/模板处理工具.exe`，单文件、免环境、可直接分发。
+
+---
 
 ## 项目结构
 
-```
-模板处理工具.pyw      主程序（GUI，Notion 风格界面）
-模板处理工具.spec     PyInstaller 打包配置
-模板处理工具.exe      打包好的可执行文件（Windows x64）
-sdff/                 解析 / 渲染 / 预览核心（纯 Python，无第三方依赖）
-  container.py        SDFF 容器与 TLV 属性树（可读可写）
-  ole2_parser.py      OLE2 复合文档解析（只读）
-  render.py           模板 → SVG
-  preview.py          SVG → tkinter Canvas 渲染
-  template_ops.py     字段读写 / 处理流水线
-  shapes.py           图元遍历与位号抽取
-  embedded.py         内嵌光栅（缩略图）读写
-使用说明.txt          面向最终用户的操作说明
-开发日志.md           完整迭代记录（R1–R15）与技术决策
-产品页.html           单文件产品落地页
-```
+| 路径 | 行数 | 职责 |
+|---|---:|---|
+| `模板处理工具.pyw` | 980 | GUI 入口 · 界面布局 · 交互编排 |
+| `sdff/__init__.py` | 48 | 包入口 · `Document` 模型 · 加载分发 |
+| `sdff/container.py` | 513 | SDFF 容器编解码 · TLV 属性树 · 原地修改 |
+| `sdff/ole2_parser.py` | 345 | OLE2 复合文档解析 |
+| `sdff/render.py` | 1388 | 文档模型 → SVG |
+| `sdff/preview.py` | 761 | SVG → tkinter Canvas 渲染 |
+| `sdff/template_ops.py` | 303 | 字段操作 · 处理流水线 |
+| `sdff/shapes.py` | 174 | 图元遍历 · 属性抽取 |
+| `sdff/embedded.py` | 437 | 内嵌光栅 · 提取 / 重渲染 / 写回 |
+| **合计** | **4,949** | 核心代码 |
+
+配套文档：`使用说明.txt`（最终用户）、`开发日志.md`（工程记录）、
+`产品页.html`（产品介绍）。
+
+---
 
 ## 已知限制
 
-- 带 `lstFill` 渐变（≥2 段色阶）的模板，改 `backColor` 不生效（渐变优先）
-- OLE2 格式仅支持解析与预览，不可写回（避免损坏文件）
-- `fillColor` / `gradientEdgeColor` 经实测无效果，不提供修改入口
-- 缩略图重渲染需要 Chrome 或 Edge
+| 限制 | 说明 | 影响 |
+|---|---|---|
+| `lstFill` 多段色阶 | 模板定义了 ≥2 段渐变时 `backColor` 不生效 | 此类模板需先处理色阶，暂未支持 |
+| OLE2 只读 | OLE2 容器仅支持解析与预览 | 无法写回，避免损坏文件 |
+| 缩略图依赖浏览器 | 重渲染需要 Chrome / Edge | 缺失时降级为像素拍平 |
+| `fillColor` 无效 | 经全库实证该字段不参与渲染 | 不提供修改入口 |
 
-## 更多
+---
 
-技术细节、踩坑记录与设计决策见 [开发日志.md](开发日志.md)。
+## 相关文档
+
+- [开发日志.md](开发日志.md) — 完整迭代记录、架构决策与踩坑复盘
+- [使用说明.txt](使用说明.txt) — 面向最终用户的操作步骤
+- [上级 README](../README.md) — 工具集总览与格式逆向成果
