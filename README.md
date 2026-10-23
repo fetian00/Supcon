@@ -42,9 +42,8 @@ SUPCON（中控）DCS **VisualField** 平台的 HMI 工程文件，长期依赖�
 | 工具 | 目录 | 能力域 | 状态 |
 |---|---|---|---|
 | **模板处理工具 LTS** | [`模板处理工具/`](模板处理工具/) | `.template` 解析 · 预览 · 批量改色 · 去3D化 · 缩略图同步 | ✅ 长期支持 |
-| 快速解析 | *规划中* | `.pic` 画面批量解析 · SVG 导出 · 画布总览 | 🚧 待入库 |
+| **快速解析** | [`快速解析/`](快速解析/) | `.pic` 页面批量枚举 · 提取 · SVG 导出 · 画布总览 · Web 编辑 | ✅ 可用 |
 | PIC-Studio | *规划中* | 画面工程化管理 · 版本对比 | 🚧 待入库 |
-| Web 画布 | *规划中* | 浏览器端可视化编辑 | 🚧 待入库 |
 | XML 导出 | *规划中* | 图元结构化导出 | 🚧 待入库 |
 
 > 各工具共享同一套 `sdff` 解析核心，格式模型与渲染规则保持一致。
@@ -58,25 +57,39 @@ SUPCON/
 ├── README.md                        本文件 · 工具集总览
 ├── .gitignore
 │
-└── 模板处理工具/                     模板处理工具 LTS
-    ├── README.md                     工具说明 · 功能与实现细节
-    ├── 开发日志.md                    工程日志 · 迭代记录与架构决策
-    ├── 使用说明.txt                   面向最终用户的操作手册
-    ├── 产品页.html                    单文件产品落地页
-    │
-    ├── 模板处理工具.exe               可执行文件 · Windows x64 · 免安装
-    ├── 模板处理工具.pyw               源码入口 · GUI 层
-    ├── 模板处理工具.spec             PyInstaller 构建配置
-    │
-    └── sdff/                          解析 / 渲染 / 预览核心
-        ├── __init__.py                包入口 · 文档模型与加载分发
-        ├── container.py               SDFF 容器 · TLV 属性树 · 可读可写
-        ├── ole2_parser.py             OLE2 复合文档解析 · 只读
-        ├── render.py                  文档模型 → SVG
-        ├── preview.py                 SVG → tkinter Canvas 渲染
-        ├── template_ops.py            字段操作 · 处理流水线
-        ├── shapes.py                  图元遍历 · 属性抽取
-        └── embedded.py                内嵌光栅（缩略图）· 提取 / 重渲染 / 写回
+├── 模板处理工具/                     模板处理工具 LTS
+│   ├── README.md                     工具说明 · 功能与实现细节
+│   ├── 开发日志.md                    工程日志 · 迭代记录与架构决策
+│   ├── 使用说明.txt                   面向最终用户的操作手册
+│   ├── 产品页.html                    单文件产品落地页
+│   │
+│   ├── 模板处理工具.exe               可执行文件 · Windows x64 · 免安装
+│   ├── 模板处理工具.pyw               源码入口 · GUI 层
+│   ├── 模板处理工具.spec             PyInstaller 构建配置
+│   │
+│   └── sdff/                          解析 / 渲染 / 预览核心
+│       ├── __init__.py                包入口 · 文档模型与加载分发
+│       ├── container.py               SDFF 容器 · TLV 属性树 · 可读可写
+│       ├── ole2_parser.py             OLE2 复合文档解析 · 只读
+│       ├── render.py                  文档模型 → SVG
+│       ├── preview.py                 SVG → tkinter Canvas 渲染
+│       ├── template_ops.py            字段操作 · 处理流水线
+│       ├── shapes.py                  图元遍历 · 属性抽取
+│       └── embedded.py                内嵌光栅（缩略图）· 提取 / 重渲染 / 写回
+│
+└── 快速解析/                         快速解析 · 批量提取与交付
+    ├── README.md                     工具说明
+    ├── 一键解析.pyw                   源码入口 · GUI 层
+    ├── oneclick/                     提取 / 画布 / 目录选择
+    │   ├── 启动器.pyw                 主程序与流水线编排
+    │   ├── ZIP筛选提取.py             ZIP 递归遍历 · 页面枚举 · 批量提取
+    │   ├── SVG画布.py                 无限画布 HTML 生成
+    │   ├── 目录选择.py                目录选择对话框
+    │   └── 项目文件夹提取.py           工程文件夹提取
+    ├── shared/sdff/                  解析 / 渲染核心（与模板处理工具同源）
+    └── web/                          本地服务 · FastAPI 后端 + 前端 dist
+        ├── backend/main.py            画面 / 图元 / 保存 API
+        └── frontend/dist/             可编辑 Web 画布
 ```
 
 ---
