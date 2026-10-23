@@ -445,9 +445,28 @@ class TemplateProcessor:
         self._tip(self._btn_flat, "锁定 backColor 与 foreColor 联动为白色\n再次点击解锁恢复原值")
         self._tip(btn_apply, "按当前勾选的颜色字段另存副本，原文件不动")
 
-        # 次行：打开输出文件夹（跟随底部「输出目录」）
+        # 次行：缩略图同步开关
+        #   .template 内嵌 Image 流（128×128 BMP）就是 VF 预览用的缩略图。
+        #   只改 Shape 颜色的话，缩略图仍是旧样子。实测：
+        #     · 删掉 Image 流 → VF 里没有缩略图（不可用）
+        #     · 像素拍平     → 近似，细节不符
+        #     · 按改后画面重渲染 → 与画面完全一致（采用）
+        self.sync_thumb = tk.BooleanVar(value=True)
+        thumb_row = ttk.Frame(right, style="Card.TFrame")
+        thumb_row.grid(row=3, column=0, sticky="ew", pady=(10, 0))
+        chk_thumb = ttk.Checkbutton(
+            thumb_row, text="同步更新缩略图（与改后画面一致）",
+            variable=self.sync_thumb, style="Plain.TCheckbutton",
+        )
+        chk_thumb.pack(anchor="w")
+        self._tip(
+            chk_thumb,
+            "勾选：按修改后的画面重新渲染缩略图，导入 VF 后预览一致\n"
+            "不勾选：保留原缩略图（VF 预览仍是旧颜色）")
+
+        # 再下行：打开输出文件夹（跟随底部「输出目录」）
         btns2 = ttk.Frame(right, style="Card.TFrame")
-        btns2.grid(row=3, column=0, sticky="ew", pady=(6, 0))
+        btns2.grid(row=4, column=0, sticky="ew", pady=(6, 0))
         btns2.columnconfigure(0, weight=1)
         btn_open = ttk.Button(btns2, text="打开文件夹", style="Plain.TButton",
                               command=self._open_output_dir)
@@ -726,19 +745,23 @@ class TemplateProcessor:
         menu.add_command(label=f"批量去3D化（{count} 个文件）", command=self._batch_flatten)
         menu.add_command(label=f"按当前字段批量修改（{count} 个文件）", command=self._batch_apply)
         menu.add_separator()
-        menu.add_command(label="打开输出文件夹", command=self._open_batch_dir)
+        menu.add_command(label="打开输出文件夹", command=lambda: self._open_batch_dir())
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
             menu.grab_release()
 
-    def _open_batch_dir(self):
-        """打开桌面上的批量输出文件夹（不存在则先创建）。"""
-        BATCH_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    def _open_batch_dir(self, target: Path | None = None):
+        """打开批量输出文件夹（默认取可写目录，不存在则先创建）。"""
+        directory = target if target is not None else self._resolve_batch_dir()
+        if directory is None:
+            messagebox.showerror("打开失败", "找不到可写的输出目录。")
+            return
         try:
-            os.startfile(BATCH_OUTPUT_DIR)  # noqa: P104 - Windows only
+            directory.mkdir(parents=True, exist_ok=True)
+            os.startfile(directory)  # noqa: P104 - Windows only
         except Exception as exc:
-            messagebox.showerror("打开失败", f"无法打开输出文件夹：\n{exc}")
+            messagebox.showerror("打开失败", f"无法打开输出文件夹：\n{directory}\n\n{exc}")
 
     def _batch_flatten(self):
         """批量去3D化：选中文件 backColor/foreColor → #ffffff，输出到桌面文件夹。"""
@@ -765,18 +788,34 @@ class TemplateProcessor:
             messagebox.showinfo("提示", "请先选择要处理的文件。")
             return
         targets = [self.paths[i] for i in selection]
-        BATCH_OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
+        # 输出目录：桌面「模板处理结果」优先；不可写时回退到程序目录 / 临时目录。
+        out_dir = self._resolve_batch_dir()
+        if out_dir is None:
+            messagebox.showerror(
+                "无法创建输出目录",
+                "以下位置都无法写入：\n"
+                f"  1. {BATCH_OUTPUT_DIR}\n"
+                f"  2. {ROOT / 'output' / 'batch'}\n"
+                f"  3. 系统临时目录\n\n"
+                "请检查杀毒软件是否拦截了文件夹创建。")
+            return
+
+        action = "render" if self.sync_thumb.get() else "keep"
         done, failed = [], []
+        thumbs_removed = 0
         for path in targets:
             try:
-                target, counts, _removed = process_template(
-                    path, BATCH_OUTPUT_DIR, colors, raster_action="keep")
+                target, counts, removed = process_template(
+                    path, out_dir, colors, raster_action=action)
+                thumbs_removed += removed
                 done.append(target.name)
             except Exception as exc:
                 failed.append(f"{path.name}: {exc}")
-        lines = [f"{title}完成 → 输出目录：{BATCH_OUTPUT_DIR}"]
+        lines = [f"{title}完成 → 输出目录：{out_dir}"]
         if done:
-            lines.append(f"成功 {len(done)} 个：")
+            lines.append(f"成功 {len(done)} 个（缩略图已同步 {thumbs_removed} 个）：" if action == "render"
+                         else f"成功 {len(done)} 个：")
             lines += [f"  {n}" for n in done]
         if failed:
             lines.append(f"失败 {len(failed)} 个：")
@@ -785,7 +824,39 @@ class TemplateProcessor:
         self._append_log(result)
         (messagebox.showinfo if done else messagebox.showwarning)(f"{title}结果", result)
         if done:
-            self._open_batch_dir()
+            self._open_batch_dir(out_dir)
+
+    # ---------------- 批量输出目录 ----------------
+    def _resolve_batch_dir(self) -> Path | None:
+        """找一个可写的批量输出目录。
+
+        优先桌面「模板处理结果」；桌面被安全软件/策略拦截时依次回退：
+          1. 桌面\\模板处理结果
+          2. 程序目录\\output\\batch
+          3. 系统临时目录\\模板处理结果
+        全部失败返回 None。
+        """
+        import tempfile
+
+        candidates = [
+            BATCH_OUTPUT_DIR,
+            ROOT / "output" / "batch",
+            Path(tempfile.gettempdir()) / "模板处理结果",
+        ]
+        for cand in candidates:
+            try:
+                cand.mkdir(parents=True, exist_ok=True)
+                # 实测写入能力（mkdir 成功不代表能写文件）
+                probe = cand / f".write_probe_{os.getpid()}"
+                probe.write_bytes(b"ok")
+                probe.unlink(missing_ok=True)
+                if cand != BATCH_OUTPUT_DIR:
+                    self._append_log(f"[提示] 桌面输出目录不可写，已改用：{cand}")
+                return cand
+            except Exception as exc:
+                self._append_log(f"[提示] 输出目录不可用：{cand}（{exc}）")
+                continue
+        return None
 
     # ---------------- 预览 ----------------
     def _schedule_preview(self, *_):
@@ -843,13 +914,16 @@ class TemplateProcessor:
             messagebox.showerror("颜色参数错误", str(exc))
             return
 
+        # 重建缩略图：删除内嵌 Image 流，VF 打开时按新颜色重建预览
+        action = "render" if self.sync_thumb.get() else "keep"
         done, skipped, failed = [], [], []
         for path in targets:
             try:
-                target, counts, _removed = process_template(
-                    path, self.output_dir.get(), colors, raster_action="keep")
+                target, counts, removed = process_template(
+                    path, self.output_dir.get(), colors, raster_action=action)
                 summary = ", ".join(f"{f} {n}" for f, n in counts.items() if n)
-                done.append(f"{target.name}（{summary or '无字段变更'}）")
+                thumb_note = "，缩略图已同步" if removed else ""
+                done.append(f"{target.name}（{summary or '无字段变更'}{thumb_note}）")
             except ValueError as exc:
                 skipped.append(f"{path.name}：{exc}")
             except Exception as exc:

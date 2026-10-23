@@ -216,20 +216,29 @@ def process_template(
     *,
     raster_action: str = "keep",
     raster_image: str | Path | None = None,
+    thumb_flatten_threshold: float = 200.0,
+    thumb_supersample: int = 4,
 ) -> tuple[Path, dict[str, int], int]:
     """修改 SDFF 模板并另存新副本；拒绝无法安全写回的 OLE2。
 
     ``raster_action``：
     - ``"keep"``（默认）原样保留内嵌光栅；
-    - ``"remove"`` 删除 Image 流——导入 VF 后由 VF 重新生成缩略图，最一致；
+    - ``"render"`` **按修改后的模板重新渲染缩略图并写回**——效果与改后的画面
+      完全一致（推荐）。需要 Pillow + Chrome/Edge；不可用时自动降级为 ``"recolor"``；
+    - ``"recolor"`` 保持原缩略图的几何，仅把 3D 渐变按亮度拍平（像素级近似）；
+    - ``"remove"`` 删除 Image 流（**注意：实测 VF 不会重建，预览会空白**）；
     - ``"replace"`` 用 ``raster_image`` 指定的图片替换（自动转 BMP）。
-    返回 ``(输出路径, {字段: 改动数}, 删除的光栅流数)``。
+
+    ``thumb_flatten_threshold``：``recolor`` 模式的亮度阈值（0~255），默认 200。
+    ``thumb_supersample``：``render`` 模式的超采样倍率，默认 4（越大描边越实）。
+
+    返回 ``(输出路径, {字段: 改动数}, 更新的光栅数)``。
     """
     source = Path(source)
     doc, fmt = load_template(source)
     if fmt != "SDFF":
         raise ValueError("OLE2 模板目前只支持解析和预览；安全修改/删除需要 OLE2 写回器，未对原文件做改动。")
-    if raster_action not in ("keep", "remove", "replace"):
+    if raster_action not in ("keep", "render", "recolor", "remove", "replace"):
         raise ValueError(f"未知的光栅操作：{raster_action}")
 
     counts = apply_color_fields(doc, colors or DEFAULT_COLORS)
@@ -238,6 +247,33 @@ def process_template(
 
     if raster_action == "remove":
         removed = embedded.remove_bitmaps(doc)
+    elif raster_action == "render":
+        # 按改后的模板重新渲染缩略图（效果与画面一致）
+        new_bmp = embedded.build_thumbnail_bmp(doc, size=128,
+                                               supersample=thumb_supersample)
+        if new_bmp is None:
+            # 无 Pillow/浏览器 → 降级为像素拍平
+            for stream, path, arr in list(embedded.iter_bitmaps(doc)):
+                old_bmp = embedded.bitmap_bytes(arr)
+                flat, _n = embedded.recolor_3d_to_flat(
+                    old_bmp, threshold=thumb_flatten_threshold)
+                embedded.set_bitmap(doc, stream, path, flat)
+                removed += 1
+                break
+        else:
+            for stream, path, _arr in list(embedded.iter_bitmaps(doc)):
+                embedded.set_bitmap(doc, stream, path, new_bmp)
+                removed += 1
+                break
+    elif raster_action == "recolor":
+        # 保持 Image 流，只把缩略图里的渐变拍平
+        for stream, path, arr in list(embedded.iter_bitmaps(doc)):
+            old_bmp = embedded.bitmap_bytes(arr)
+            new_bmp, _n = embedded.recolor_3d_to_flat(
+                old_bmp, threshold=thumb_flatten_threshold)
+            embedded.set_bitmap(doc, stream, path, new_bmp)
+            removed += 1
+            break
     elif raster_action == "replace":
         if raster_image is None:
             raise ValueError("替换光栅需要提供图片路径")
@@ -257,8 +293,8 @@ def process_template(
     has_raster = bool(list(embedded.iter_bitmaps(check)))
     if raster_action == "remove":
         raster_ok = not has_raster
-    elif raster_action == "replace":
-        raster_ok = has_raster
+    elif raster_action in ("replace", "recolor", "render"):
+        raster_ok = has_raster          # 必须仍保留 Image 流
     else:
         raster_ok = has_raster == had_raster
     if not raster_ok:
