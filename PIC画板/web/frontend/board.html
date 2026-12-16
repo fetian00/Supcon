@@ -1,0 +1,3848 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PIC 无限画布</title>
+<style>
+  :root{
+    --bg:#eef0f3; --dot:#c9ced6; --panel:#ffffff; --line:#dcdfe4; --line2:#eef0f3;
+    --ink:#1f2329; --sub:#8a9099; --blue:#2d6cdf; --blue-soft:#e8f0fb;
+    --danger:#d9534f; --ok:#2ea44f; --page:#ffffff; --pagehead:#f5f7fa;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{position:fixed;inset:0;height:100%;width:100%;overflow:hidden;
+    font:13px/1.5 "Microsoft YaHei","Segoe UI",sans-serif;
+    background:var(--bg);color:var(--ink);user-select:none}
+  #dots{position:absolute;inset:-300px;background-image:radial-gradient(var(--dot) 1.2px,transparent 1.2px);
+    background-size:28px 28px;pointer-events:none}
+  #viewport{position:fixed;inset:0;overflow:hidden;cursor:default}
+  #viewport.pan{cursor:grab}
+  #viewport.panning{cursor:grabbing}
+  #board{position:absolute;inset:0;width:100%;height:100%}
+  #board text{font-family:"Microsoft YaHei","Segoe UI",sans-serif}
+
+  /* ---------- 左栏：图元 ---------- */
+  #tools{position:fixed;left:0;top:0;bottom:0;width:80px;z-index:20;background:var(--panel);
+    border-right:1px solid var(--line);display:flex;flex-direction:column;padding:8px 0 6px;gap:2px;
+    overflow-y:auto;overflow-x:hidden;box-shadow:2px 0 8px rgba(0,0,0,.04)}
+  .tool{width:64px;margin:0 auto;padding:6px 2px;border-radius:7px;border:1px solid transparent;
+    background:transparent;color:#5b6470;cursor:pointer;text-align:center;font-size:10.5px;line-height:1.15}
+  .tool .ico{display:block;font-size:15px;line-height:1.45}
+  .tool:hover{background:var(--blue-soft);color:var(--blue)}
+  .tool.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+  .tool .kbd{opacity:.55;font-size:9px}
+  #tools .sep{height:1px;background:var(--line2);margin:5px 10px}
+  #tools .cap{font-size:10px;color:#a8aeb6;text-align:center;letter-spacing:1px;margin:2px 0 1px}
+
+  /* ---------- 右栏：属性 ---------- */
+  #side{position:fixed;right:0;top:0;bottom:0;width:290px;z-index:20;background:var(--panel);
+    border-left:1px solid var(--line);display:flex;flex-direction:column;
+    box-shadow:-2px 0 8px rgba(0,0,0,.04);overflow-y:auto}
+  .sec{border-bottom:1px solid var(--line2);padding:9px 11px}
+  .sec h3{margin:0 0 7px;font-size:11px;color:#98a0aa;font-weight:600;letter-spacing:.6px}
+  .sec h3.dim{font-weight:400}
+  /* 可折叠分区（图层 / 图元列表默认收起，把位置让给属性） */
+  .sec.fold > h3.fh{cursor:pointer;display:flex;align-items:center;gap:4px;margin:0}
+  .sec.fold > h3.fh:hover{color:var(--blue)}
+  .sec.fold .car{font-size:9px;color:#b6bcc4;width:10px;display:inline-block}
+  .sec.fold .dim{font-weight:400;color:#b6bcc4;margin-left:6px}
+  .sec.fold .fb{display:none;margin-top:8px}
+  .sec.fold.open > h3.fh{margin-bottom:0}
+  .sec.fold.open .fb{display:block}
+  .sec.fold.open .car{color:#98a0aa}
+  .row{display:flex;align-items:center;gap:5px;margin-bottom:5px}
+  .row label{width:66px;color:var(--sub);font-size:11.5px;flex-shrink:0}
+  .row input,.row select{flex:1;min-width:0;background:#fff;border:1px solid var(--line);
+    color:var(--ink);border-radius:5px;padding:4px 6px;font-size:12px}
+  .row input:focus,.row select:focus{outline:none;border-color:var(--blue)}
+  .row input[type=color]{padding:1px;height:25px;cursor:pointer;flex:0 0 46px;min-width:0}
+  .row .cv{font-size:10.5px;color:#7b838d;flex:0 0 auto;font-variant-numeric:tabular-nums;
+    background:#f4f6f9;border-radius:4px;padding:1px 4px}
+  .row input[type=number]{width:100%}
+  .row .mix{font-size:10px;color:#b8791a;flex-shrink:0;margin-left:-2px}
+  .empty{color:#a8aeb6;font-size:12px;text-align:center;padding:14px 0}
+  #shapeList{max-height:230px;overflow-y:auto}
+  .li{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:5px;cursor:pointer;font-size:12px}
+  .li:hover{background:var(--blue-soft)}
+  .li.sel{background:var(--blue);color:#fff}
+  .li .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .li .d{color:#a8aeb6;font-size:10.5px;min-width:16px;text-align:right}
+  .li.sel .d{color:#d5e3fb}
+  #layerBar{display:flex;flex-direction:column;gap:2px}
+  .layer{display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:5px;cursor:pointer;
+    font-size:11.5px;color:#5b6470}
+  .layer:hover{background:var(--blue-soft)}
+  .layer.cur{background:#dbe8fa;color:#1c4ea6;font-weight:600}
+  .layer .eye{width:15px;text-align:center;opacity:.8}
+  .layer .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  /* ---------- 顶栏 ---------- */
+  #topbar{position:fixed;left:80px;right:290px;top:0;height:46px;z-index:19;background:rgba(255,255,255,.95);
+    backdrop-filter:blur(10px);border-bottom:1px solid var(--line);display:flex;align-items:center;
+    gap:6px;padding:0 10px;box-shadow:0 1px 6px rgba(0,0,0,.04);overflow:hidden}
+  .tbMain{display:flex;align-items:center;gap:5px;flex:1;min-width:0;overflow-x:auto;
+    scrollbar-width:none}
+  .tbMain::-webkit-scrollbar{display:none}
+  .tbRight{display:flex;align-items:center;gap:4px;flex-shrink:0}
+  button.btn{background:#fff;border:1px solid var(--line);color:var(--ink);border-radius:6px;
+    padding:5px 10px;font-size:12px;cursor:pointer;white-space:nowrap}
+  button.btn:hover{border-color:var(--blue);color:var(--blue);background:var(--blue-soft)}
+  button.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+  button.btn.primary:hover{background:#2560c4;color:#fff}
+  button.btn:disabled{opacity:.4;cursor:not-allowed;background:#fff;color:var(--ink);border-color:var(--line)}
+  button.btn.ico{padding:5px 7px;font-size:13px;line-height:1}
+  .grp{display:flex;gap:2px;padding:2px;background:#f6f7f9;border-radius:7px}
+  .vsep{width:1px;height:22px;background:var(--line);margin:0 4px}
+  .spacer{flex:1}
+  #zoomTag{font-size:11.5px;color:var(--sub);min-width:42px;text-align:center}
+  .tip{font-size:11px;color:#a8aeb6;margin-left:4px}
+
+  /* ---------- 图元面板 ---------- */
+  #picker{position:absolute;inset:0;z-index:60;background:rgba(20,24,30,.35);display:none;
+    align-items:center;justify-content:center}
+  #picker.show{display:flex}
+  #pickerBox{width:min(760px,88vw);max-height:82vh;background:#fff;border-radius:14px;
+    box-shadow:0 20px 60px rgba(0,0,0,.3);display:flex;flex-direction:column;overflow:hidden}
+  #pickerBox header{display:flex;align-items:center;padding:14px 18px 10px;border-bottom:1px solid var(--line2)}
+  #pickerBox header h2{font-size:14px;flex:1}
+  #pickerBox header input{border:1px solid var(--line);border-radius:7px;padding:5px 10px;
+    font-size:12px;width:180px;outline:none}
+  #pickerBody{overflow-y:auto;padding:6px 14px 16px}
+  .pg{font-size:11px;color:#98a0aa;letter-spacing:.6px;margin:10px 0 6px}
+  .pgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .pitem{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;
+    padding:8px 10px;cursor:pointer;background:#fff}
+  .pitem:hover{border-color:var(--blue);background:var(--blue-soft)}
+  .pitem .pi{font-size:15px;width:20px;text-align:center;color:#5b6470}
+  .pitem .pn{font-size:12px}
+  .pitem .pt{font-size:9.5px;color:#a8aeb6;text-transform:uppercase;letter-spacing:.4px}
+
+  /* ---------- 用户模板库 ---------- */
+  #tplPanel{position:fixed;inset:0;z-index:63;background:rgba(20,24,30,.35);display:none;
+    align-items:center;justify-content:center}
+  #tplPanel.show{display:flex}
+  #tplBox{width:min(1080px,94vw);height:min(760px,86vh);background:#fff;border-radius:14px;
+    box-shadow:0 20px 60px rgba(0,0,0,.3);display:flex;flex-direction:column;overflow:hidden}
+  #tplBox header{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line2)}
+  #tplBox header h2{font-size:14px;flex:0 0 auto;margin-right:4px}
+  #tplSearch{flex:1;border:1px solid var(--line);border-radius:7px;padding:6px 10px;
+    font-size:12px;outline:none;min-width:120px}
+  #tplSearch:focus{border-color:var(--blue)}
+  .tplBtn{border:1px solid var(--line);background:#fff;border-radius:7px;font-size:11.5px;
+    padding:6px 10px;cursor:pointer;color:#41464e}
+  .tplBtn:hover{border-color:var(--blue);color:var(--blue)}
+  #tplBody{flex:1;overflow:auto;padding:8px 14px 18px}
+  #tplFoot{font-size:11px;color:#98a0aa;padding:7px 16px;border-top:1px solid var(--line2);background:#fafbfc}
+  .tdir{margin:2px 0}
+  .tdir > .thd{display:flex;align-items:center;gap:6px;font-size:12px;color:#3d434b;
+    padding:5px 6px;border-radius:6px;cursor:pointer;user-select:none}
+  .tdir > .thd:hover{background:#f2f5f9}
+  .tdir > .thd .arrow{width:12px;color:#98a0aa;font-size:10px}
+  .tdir > .thd .cnt{font-size:10.5px;color:#a8aeb6}
+  .tdir > .thd .ddel{margin-left:auto;border:none;background:none;color:#c0c6cd;
+    font-size:13px;line-height:1;cursor:pointer;padding:0 3px;opacity:0}
+  .tdir > .thd:hover .ddel{opacity:1}
+  .tdir > .thd .ddel:hover{color:#d33}
+  .tdir > .titems{display:none;padding-left:16px}
+  .tdir.open > .titems{display:block}
+  .tgrid{display:grid;gap:8px;padding:4px 0 8px;
+    grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
+  .tcard{position:relative;border:1px solid var(--line);border-radius:9px;background:#fff;
+    cursor:pointer;overflow:hidden;display:flex;flex-direction:column}
+  .tcard:hover{border-color:var(--blue);box-shadow:0 2px 10px rgba(45,108,223,.15)}
+  .tcard .thumb{height:84px;background:#f6f8fa;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .tcard .thumb img{max-width:100%;max-height:100%;object-fit:contain}
+  .tcard .nm{font-size:11px;color:#41464e;padding:4px 6px;line-height:1.3;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tcard .del{position:absolute;right:2px;top:2px;width:16px;height:16px;border-radius:50%;
+    background:rgba(255,255,255,.92);border:1px solid var(--line);color:#b03030;font-size:11px;
+    line-height:14px;text-align:center;display:none;padding:0}
+  .tcard:hover .del{display:block}
+  .tcard .del:hover{background:#ffecec;border-color:#e0a0a0}
+  #tplEmpty{color:#98a0aa;font-size:12.5px;text-align:center;padding:40px 0}
+  .tmore{font-size:11px;color:#98a0aa;padding:2px 4px 8px}
+  /* 页面（背景）属性表单 */
+  .pghint{font-size:11px;color:#8a929c;line-height:1.5;background:#f6f8fb;border-radius:6px;
+    padding:6px 8px;margin-bottom:8px}
+  .pgstat{font-size:11px;color:#a8aeb6;margin-top:8px}
+
+  /* ---------- 页面总览 / 搜索 ---------- */
+  #docPanel{position:fixed;inset:0;z-index:62;background:rgba(20,24,30,.32);display:none;
+    align-items:flex-start;justify-content:center;padding-top:7vh}
+  #docPanel.show{display:flex}
+  #docPanelBox{width:min(680px,90vw);max-height:78vh;background:#fff;border-radius:14px;
+    box-shadow:0 24px 70px rgba(0,0,0,.3);display:flex;flex-direction:column;overflow:hidden}
+  #docPanelBox header{display:flex;align-items:center;gap:10px;padding:14px 18px 10px;
+    border-bottom:1px solid var(--line2)}
+  #docPanelBox header h2{font-size:14px;white-space:nowrap}
+  #docPanelBox header input{flex:1;border:1px solid var(--line);border-radius:7px;
+    padding:6px 10px;font-size:12.5px;outline:none}
+  #docPanelBox header input:focus{border-color:var(--blue)}
+  #docCount{font-size:11.5px;color:#98a0aa;white-space:nowrap}
+  #docPanelBody{overflow-y:auto;padding:8px 12px 4px;flex:1}
+  #docPanelBox footer{display:flex;align-items:center;gap:10px;padding:10px 16px;
+    border-top:1px solid var(--line2);background:#fafbfc}
+  .dp{font-size:10.5px;color:#98a0aa;letter-spacing:.8px;margin:8px 6px 4px}
+  .drow{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;cursor:pointer;
+    border:1px solid transparent}
+  .drow:hover{background:var(--blue-soft);border-color:#cfe0f7}
+  .drow.cur{background:#eaf2fd;border-color:#b9d3f5}
+  .drow .dn{flex:1;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .drow .dn b{font-weight:400;color:var(--blue)}
+  .drow .dm{font-size:11px;color:#a8aeb6;white-space:nowrap}
+  .drow .dx{border:none;background:none;color:#c0c6cd;font-size:14px;line-height:1;
+    cursor:pointer;padding:0 3px;border-radius:4px;opacity:0;flex:0 0 auto}
+  .drow:hover .dx{opacity:1}
+  .drow .dx:hover{color:#d33;background:#fdeaea}
+  .drow .tag{font-size:10px;border-radius:4px;padding:1px 5px;white-space:nowrap}
+  .drow .tag.on{background:#dff0e3;color:#2f7d43}
+  .drow .tag.off{background:#eef0f3;color:#7c8592}
+  .drow .tag.tmp{background:#fdeedd;color:#a4631a}
+  #docSearchBtn{display:flex;align-items:center;gap:5px}
+  #docSearchBtn .kbd{font-size:9.5px;opacity:.6;border:1px solid var(--line);border-radius:3px;
+    padding:0 3px}
+
+  /* ---------- 页内输入/选择对话框（不依赖 window.prompt） ---------- */
+  #dlg{position:fixed;inset:0;z-index:70;background:rgba(20,24,30,.35);display:none;
+    align-items:center;justify-content:center}
+  #dlg.show{display:flex}
+  #dlgBox{width:min(420px,86vw);background:#fff;border-radius:12px;padding:16px 18px 14px;
+    box-shadow:0 20px 60px rgba(0,0,0,.28)}
+  #dlgBox h3{font-size:13.5px;margin-bottom:12px}
+  #dlgBody input{width:100%;border:1px solid var(--line);border-radius:7px;padding:8px 10px;
+    font-size:13px;outline:none}
+  #dlgBody input:focus{border-color:var(--blue)}
+  .dhint{font-size:11.5px;color:#98a0aa;margin-bottom:8px;line-height:1.5}
+  .dlist{max-height:46vh;overflow-y:auto;border:1px solid var(--line2);border-radius:8px}
+  .ditem{padding:8px 12px;font-size:12.5px;cursor:pointer;border-bottom:1px solid var(--line2)}
+  .ditem:last-child{border-bottom:none}
+  .ditem:hover{background:var(--blue-soft);color:var(--blue)}
+  #dlgBox footer{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:90;    background:#2b3038;color:#fff;border-radius:8px;padding:8px 16px;font-size:12.5px;opacity:0;
+    transition:opacity .18s;pointer-events:none;max-width:70vw}
+  #toast.show{opacity:1}
+  #toast.err{background:#a5342f}
+  #ctxMenu{position:fixed;display:none;z-index:100;min-width:170px;background:#fff;
+    border:1px solid var(--line);border-radius:9px;padding:4px;box-shadow:0 10px 30px rgba(0,0,0,.16)}
+  #ctxMenu .mi{padding:6px 12px;font-size:12px;border-radius:6px;cursor:pointer;white-space:nowrap}
+  #ctxMenu .mi:hover{background:var(--blue);color:#fff}
+  #ctxMenu .mi.dis{opacity:.35;pointer-events:none}
+  #ctxMenu .sep{height:1px;background:var(--line2);margin:4px 6px}
+  #hint{position:absolute;left:90px;bottom:12px;z-index:18;font-size:11.5px;color:#98a0aa;
+    background:rgba(255,255,255,.9);border:1px solid var(--line);border-radius:999px;padding:4px 12px}
+</style>
+</head>
+<body>
+<div id="dots"></div>
+
+<div id="viewport">
+  <svg id="board" xmlns="http://www.w3.org/2000/svg">
+    <g id="gWorld"></g>
+  </svg>
+</div>
+
+<aside id="tools"></aside>
+
+<div id="topbar">
+  <div class="tbMain">
+  <button class="btn primary" id="btnNew">＋ 新建 PIC</button>
+  <button class="btn" id="btnOpen" title="打开 .pic / .zip，或整个文件夹">打开…</button>
+  <button class="btn" id="btnSave" title="保存已修改的画面（Ctrl+S）">保存</button>
+  <span class="vsep"></span>
+  <button class="btn" id="btnExport" title="导出 .pic，自己选保存位置">导出到…</button>
+  <span class="vsep"></span>
+  <div class="grp">
+    <button class="btn ico" data-al="left"   title="左对齐">⇤</button>
+    <button class="btn ico" data-al="hcenter" title="水平居中">⇔</button>
+    <button class="btn ico" data-al="right"  title="右对齐">⇥</button>
+    <button class="btn ico" data-al="top"    title="顶对齐">⇡</button>
+    <button class="btn ico" data-al="vcenter" title="垂直居中">⇕</button>
+    <button class="btn ico" data-al="bottom" title="底对齐">⇣</button>
+  </div>
+  <div class="grp">
+    <button class="btn ico" data-al="samew" title="等宽">↔</button>
+    <button class="btn ico" data-al="sameh" title="等高">↕</button>
+    <button class="btn ico" data-al="hdist" title="水平等距">⋯</button>
+    <button class="btn ico" data-al="vdist" title="竖直等距">⋮</button>
+  </div>
+  </div>
+  <div class="tbRight">
+  <button class="btn" id="docSearchBtn" title="总览 / 搜索画面名">
+    <span>总览</span><span class="kbd">Ctrl+K</span>
+  </button>
+  <button class="btn" id="btnPreview" title="用 VisualField 同款渲染器核对整页效果">预览</button>
+  <button class="btn ico" id="btnOut">－</button>
+  <span id="zoomTag">100%</span>
+  <button class="btn ico" id="btnIn">＋</button>
+  <button class="btn" id="btnFit">适应</button>
+  </div>
+</div>
+
+<aside id="side">
+  <div class="sec">
+    <h3>属性</h3>
+    <div id="propBody"><div class="empty">选中图元改图元，点页面空白改页面</div></div>
+  </div>
+  <div class="sec fold" data-fold="layer">
+    <h3 class="fh"><span class="car">▸</span>图层</h3>
+    <div class="fb"><div id="layerBar"></div></div>
+  </div>
+  <div class="sec fold" data-fold="list">
+    <h3 class="fh"><span class="car">▸</span>图元列表<span class="dim">Ctrl 多选</span></h3>
+    <div class="fb"><div id="shapeList"><div class="empty">还没有图元</div></div></div>
+  </div>
+</aside>
+
+<div id="hint">滚轮缩放 · 拖空白平移 · 左栏选图元后在页面上拖动绘制</div>
+
+<div id="picker">
+  <div id="pickerBox">
+    <header>
+      <h2>选择图元</h2>
+      <input id="pickerSearch" placeholder="搜索图元…">
+    </header>
+    <div id="pickerBody"></div>
+  </div>
+</div>
+
+<div id="tplPanel">
+  <div id="tplBox">
+    <header>
+      <h2>用户模板</h2>
+      <input id="tplSearch" placeholder="搜索模板名 / 目录…">
+      <button id="tplImport" class="tplBtn" title="导入模板文件或整个文件夹">导入</button>
+      <button id="tplClose" class="tplBtn" title="关闭">×</button>
+    </header>
+    <div id="tplBody"></div>
+    <div id="tplFoot">单击插入到当前页面 · 悬停右上角 × 删除（移到「_已删除」，可恢复）</div>
+  </div>
+</div>
+<input type="file" id="tplFile" accept=".template" multiple style="display:none">
+<input type="file" id="tplDirPick" webkitdirectory directory multiple style="display:none">
+
+<div id="docPanel">
+  <div id="docPanelBox">
+    <header>
+      <h2>页面总览</h2>
+      <input id="docPanelSearch" placeholder="搜索画面名… (Ctrl+K)">
+      <span id="docCount"></span>
+    </header>
+    <div id="docPanelBody"></div>
+    <footer>
+      <span style="flex:1;font-size:11.5px;color:#98a0aa">点条目定位 · 未打开的会直接载入画布 · Esc 关闭</span>
+      <button class="btn" id="docPanelFit">显示全部页面</button>
+    </footer>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="ctxMenu"></div>
+
+<div id="dlg">
+  <div id="dlgBox">
+    <h3 id="dlgTitle"></h3>
+    <div id="dlgBody"></div>
+    <footer>
+      <button class="btn" id="dlgCancel">取消</button>
+      <button class="btn primary" id="dlgOk">确定</button>
+    </footer>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// ==================== 图元目录 ====================
+// 每个条目：id(后端 kind) / 中文名 / 图标 / 分组 / 画法
+//  draw: rect=包围盒  pts=顶点序列  text=文本锚点  pos=仅定位
+const CATALOG = [
+  {g:"基础图形", items:[
+    {id:"Rect",      n:"矩形",      i:"▭", draw:"rect"},
+    {id:"RoundRect", n:"圆角矩形",  i:"▢", draw:"rect"},
+    {id:"Ellipse",   n:"椭圆",      i:"◯", draw:"rect"},
+    {id:"Line",      n:"直线",      i:"╱", draw:"pts"},
+    {id:"PolyLine",  n:"折线",      i:"⌇", draw:"pts"},
+    {id:"Polygon",   n:"多边形",    i:"⬠", draw:"pts"},
+    {id:"Text",      n:"文本",      i:"T", draw:"text"},
+  ]},
+  {g:"工业图元", items:[
+    {id:"Pipe",      n:"管道",      i:"⌐", draw:"pts"},
+    {id:"Chord",     n:"弓形",      i:"◗", draw:"rect"},
+    {id:"Pie",       n:"扇形",      i:"◔", draw:"rect"},
+    {id:"SCArc",     n:"圆弧",      i:"◜", draw:"rect"},
+    {id:"Bar",       n:"棒图",      i:"▮", draw:"rect"},
+    {id:"DataLink",  n:"位号数据",  i:"◫", draw:"rect"},
+    {id:"AlmIcon",   n:"报警图标",  i:"⚠", draw:"rect"},
+  ]},
+  {g:"容器 / 表格", items:[
+    {id:"Table",     n:"表格",      i:"▦", draw:"rect"},
+    {id:"Panel",     n:"面板",      i:"▥", draw:"rect"},
+    {id:"Button",    n:"按钮",      i:"⏺", draw:"rect"},
+    {id:"Group",     n:"编组",      i:"⧉", draw:"none"},
+  ]},
+  {g:"模板引用", items:[
+    {id:"RefTemplate", n:"位号面板", i:"◎", draw:"pos"},
+    {id:"Plate",       n:"区域板",   i:"▩", draw:"pos"},
+  ]},
+];
+const BY_ID = {};
+CATALOG.forEach(c => c.items.forEach(it => BY_ID[it.id] = it));
+
+const DEFAULTS = {
+  Rect:      {style:{fill:"#d0e8ff", edge:"#004080"}},
+  RoundRect: {style:{fill:"#ffe0c0", edge:"#804000"}, radius:12},
+  Ellipse:   {style:{fill:"#c0ffc0", edge:"#006000"}},
+  Line:      {style:{edge:"#000000", width:2}},
+  PolyLine:  {style:{edge:"#a00000", width:3}},
+  Polygon:   {style:{fill:"#e0c0ff", edge:"#400080"}},
+  Text:      {text:"文本", size:20, style:{fore:"#000080"}},
+  DataLink:  {text:"PI0001", tag:"PI0001.PV", style:{edge:"#808080"}},
+  Bar:       {tag:"AI0001.PV", style:{fill:"#00c000", edge:"#004000"}},
+  Pipe:      {style:{back:"#b0b0b0", width:12}},
+  Chord:     {style:{fill:"#ffe0e0", edge:"#800000"}, a0:0, a1:180},
+  Pie:       {style:{fill:"#ffd8a8", edge:"#a05000"}, a0:0, a1:90},
+  SCArc:     {style:{edge:"#008080"}, a0:180, a1:360},
+  Plate:     {caption:"区域", style:{fill:"#f0f0f0", edge:"#606060"}},
+  Panel:     {caption:"面板", style:{fill:"#ffffff", edge:"#808080"}},
+  Button:    {caption:"按钮"},
+  AlmIcon:   {tag:"TI0001.HH"},
+  Table:     {rows:4, cols:3, style:{edge:"#000000", inline:"#808080"}},
+  RefTemplate: {template:"", bind:{}, scale:1},
+};
+
+const CONNECTORS = new Set(["Line","PolyLine","Pipe"]);
+//: 逐点绘制型：选中工具后在画面上连点加控制点，右键/双击/回车收尾（VF 的做法）
+const MULTI = new Set(["PolyLine","Polygon","Pipe"]);
+const NO_PREVIEW = new Set(["Plate","Table","Symbol"]);
+const POS_ONLY = new Set(["Plate","Symbol"]);
+const TEXTY = new Set(["Text","DataLink","Plate","Panel","Button"]);
+const TAGGED = new Set(["DataLink","Bar","AlmIcon"]);
+
+// ==================== 状态 ====================
+// 图元坐标是「页面局部坐标」；页面在画布上有 (bx,by) 偏移。世界坐标 = 局部 + 偏移。
+// 这样导出 .pic 时无需换算，画布布局只影响显示。
+const B = {
+  k: 1, vx: 0, vy: 0,
+  docs: [],        // {name, page:{width,height,title}, shapes, bx, by, layers, curLayer, dirty}
+  act: -1,         // 活动页面索引
+  tool: "select",
+  sel: [],         // [{d,i}]
+  drag: null,
+  pen: null,       // 逐点绘制中：{d, i}，最后一个点是跟随光标的临时点
+  uidSeq: 0,
+  preview: {},     // name -> {svgDataUri} | null
+  flash: null,     // 被搜索定位后短暂高亮的页面名
+};
+let TPL_CACHE = [];
+
+const el = (id) => document.getElementById(id);
+const svgG = el("gWorld");
+const viewport = el("viewport");
+const board = el("board");
+
+function actDoc(){ return B.act >= 0 ? B.docs[B.act] : null; }
+function docOf(ref){ return B.docs[ref.d]; }
+function shapeOf(ref){ const d = docOf(ref); return d && d.shapes[ref.i]; }
+
+// 页内对话框：WebView2 里 window.prompt 行为不可靠，改成自绘
+let dlgBusy = false;
+function askText(title, def, cb, hint){
+  const d = el("dlg"), ok = el("dlgOk");
+  ok.style.display = "";
+  el("dlgTitle").textContent = title;
+  el("dlgBody").innerHTML = (hint ? '<div class="dhint">' + esc(hint) + '</div>' : "") +
+    '<input id="dlgInput" type="text" spellcheck="false">';
+  const inp = el("dlgInput");
+  inp.value = def || "";
+  d.classList.add("show");
+  setTimeout(() => { inp.focus(); inp.select(); }, 30);
+  const done = (v) => {
+    if(dlgBusy) return;
+    dlgBusy = true;
+    d.classList.remove("show");
+    setTimeout(() => { dlgBusy = false; }, 30);
+    cb(v);
+  };
+  ok.onclick = () => done(inp.value.trim());
+  el("dlgCancel").onclick = () => done(null);
+  inp.onkeydown = (e) => {
+    if(e.key === "Enter"){ e.preventDefault(); done(inp.value.trim()); }
+    if(e.key === "Escape"){ e.preventDefault(); done(null); }
+  };
+}
+function askConfirm(title, cb, detail){
+  const d = el("dlg");
+  el("dlgOk").style.display = "";
+  el("dlgTitle").textContent = title;
+  const body = el("dlgBody");
+  body.innerHTML = detail
+    ? '<div style="font-size:12.5px;line-height:1.75;color:#5a6472;white-space:pre-wrap;word-break:break-all">' +
+      esc(detail) + "</div>"
+    : "";
+  d.classList.add("show");
+  const close = (v) => { d.classList.remove("show"); cb(v); };
+  el("dlgOk").onclick = () => close(true);
+  el("dlgCancel").onclick = () => close(false);
+}
+function askList(title, items, cb){
+  const d = el("dlg");
+  el("dlgOk").style.display = "none";
+  el("dlgTitle").textContent = title;
+  el("dlgBody").innerHTML = '<div class="dlist">' +
+    items.map((t, i) => '<div class="ditem" data-i="' + i + '">' + esc(t) + '</div>').join("") + '</div>';
+  d.classList.add("show");
+  const close = (v) => {
+    d.classList.remove("show");
+    el("dlgOk").style.display = "";
+    cb(v);
+  };
+  el("dlgBody").querySelectorAll(".ditem").forEach(nd => {
+    nd.onclick = () => close(items[+nd.dataset.i]);
+  });
+  el("dlgCancel").onclick = () => close(null);
+}
+
+function toast(msg, isErr){
+  const t = el("toast");
+  t.textContent = msg;
+  t.className = "show" + (isErr ? " err" : "");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.className = "", 2600);
+}
+
+// ==================== 坐标 ====================
+function toWorld(clientX, clientY){
+  const r = board.getBoundingClientRect();
+  return {x:(clientX - r.left - B.vx) / B.k, y:(clientY - r.top - B.vy) / B.k};
+}
+function toLocal(world, doc){
+  return {x: world.x - doc.bx, y: world.y - doc.by};
+}
+
+// ==================== 几何 ====================
+function bboxLocal(s){
+  if(s.points && s.points.length){
+    const xs = s.points.map(p => p[0]), ys = s.points.map(p => p[1]);
+    return {x1:Math.min(...xs), y1:Math.min(...ys), x2:Math.max(...xs), y2:Math.max(...ys)};
+  }
+  const g = s.geom || {};
+  if("x1" in g) return {x1:g.x1, y1:g.y1, x2:g.x2, y2:g.y2};
+  const x = g.x || 0, y = g.y || 0;
+  if(s.kind === "RefTemplate"){
+    const sc = s.scale || 1;
+    return {x1:x, y1:y, x2:x + (s.tw || 140) * sc, y2:y + (s.th || 70) * sc};
+  }
+  if(s.kind === "Plate") return {x1:x, y1:y, x2:x+90, y2:y+90};
+  return {x1:x, y1:y, x2:x + (g.w || 200), y2:y + (g.h || 40)};
+}
+function bboxWorld(ref){
+  const d = docOf(ref), s = shapeOf(ref);
+  if(!d || !s) return null;
+  const b = bboxLocal(s);
+  return {x1:b.x1+d.bx, y1:b.y1+d.by, x2:b.x2+d.bx, y2:b.y2+d.by};
+}
+function moveShape(s, orig, dx, dy){
+  const isY = (k) => k[0] === "y" || k === "cy" || k === "ry" || k === "top" || k === "bottom";
+  if(s.kind === "Group" && s.children){
+    s.geom = {};
+    for(const key in orig.geom) s.geom[key] = orig.geom[key] + (isY(key) ? dy : dx);
+    (s.children || []).forEach((c, i) => { const co = (orig.children || [])[i]; if(co) moveShape(c, co, dx, dy); });
+    return;
+  }
+  if(s.points){
+    s.points = orig.points.map(([x, y]) => [x + dx, y + dy]);
+    return;
+  }
+  s.geom = {};
+  for(const key in orig.geom) s.geom[key] = orig.geom[key] + (isY(key) ? dy : dx);
+}
+function resizeTo(s, x1, y1, x2, y2){
+  if(s.points){
+    s.points[1] = [x2, y2];
+    if(s.kind === "Polygon" && s.points.length === 2){
+      s.points = [[x1,y1],[x2,y1],[x2,y2],
+                  [Math.round((x1+x2)/2), y2 + Math.round((y2-y1)*0.25)],[x1,y2]];
+    }
+  }else if(s.kind === "Text"){
+    s.geom.x = x1; s.geom.y = y1;
+    s.geom.w = Math.max(40, x2-x1); s.geom.h = Math.max(20, y2-y1);
+  }else if(POS_ONLY.has(s.kind) || s.kind === "RefTemplate"){
+    s.geom.x = x1; s.geom.y = y1;
+  }else{
+    s.geom = {x1, y1, x2, y2};
+  }
+}
+// 新图元自动编号：按本页同类型顺序递增 —— text1、text2…（复制粘贴也重新编号）
+const AUTO_PREFIX = {Text:"text", Rect:"rect", RoundRect:"rrect", Ellipse:"ellipse",
+  Line:"line", PolyLine:"pline", Polygon:"polygon", Pipe:"pipe", Pie:"pie", Chord:"chord",
+  SCArc:"scarc", Bar:"bar", DataLink:"tag", AlmIcon:"alm", Table:"table", Panel:"panel",
+  Button:"btn", Plate:"plate", Group:"group", RefTemplate:"ref"};
+function nmPrefix(kind){
+  return AUTO_PREFIX[kind] || String(kind || "shape").toLowerCase();
+}
+function nmScan(counters, pre, v){
+  const m = (typeof v === "string") ? new RegExp("^" + pre + "(\\d+)$").exec(v) : null;
+  if(m) counters[pre] = Math.max(counters[pre] || 0, parseInt(m[1], 10) || 0);
+}
+// 本页各前缀的当前最大号（老的导入页面没有 nm，就顺带看 text/caption）
+function nmCounters(doc){
+  const counters = {};
+  if(doc && doc.shapes){
+    for(const s of iterShapes(doc)){
+      const pre = nmPrefix(s.kind);
+      nmScan(counters, pre, s.nm); nmScan(counters, pre, s.text); nmScan(counters, pre, s.caption);
+    }
+  }
+  return counters;
+}
+function autoName(doc, kind){
+  const pre = nmPrefix(kind);
+  return pre + ((nmCounters(doc)[pre] || 0) + 1);
+}
+// 一批图元统一重编号（粘贴/复制一个时用）：同批互相看得见，不会都变成 text1
+function reNumberShapes(doc, shapes){
+  const counters = nmCounters(doc);
+  const walk = (sh) => {
+    const pre = nmPrefix(sh.kind);
+    counters[pre] = (counters[pre] || 0) + 1;
+    const old = sh.nm;
+    sh.nm = pre + counters[pre];
+    if(old && sh.text === old) sh.text = sh.nm;   // 文字就是自动名的那种，跟着改
+    (sh.children || []).forEach(walk);
+  };
+  shapes.forEach(walk);
+}
+// 老页面（导入来的）没有 nm 的图元补一个，保证编号接着用、列表里也能认出是谁
+function ensureNms(doc){
+  const all = [...iterShapes(doc)];
+  const missing = all.filter(s => !s.nm);
+  if(!missing.length) return;
+  const counters = nmCounters(doc);
+  for(const s of missing){
+    const pre = nmPrefix(s.kind);
+    counters[pre] = (counters[pre] || 0) + 1;
+    s.nm = pre + counters[pre];
+  }
+}
+function newShape(kind, p1, p2){
+  const d = DEFAULTS[kind] || {};
+  const nm = autoName(actDoc(), kind);
+  const s = {kind, nm, geom:{}, points:null, style:JSON.parse(JSON.stringify(d.style || {})),
+    text:kind === "Text" ? nm : (d.text || ""), caption:d.caption || "", tag:d.tag || "",
+    radius:d.radius, size:d.size, rows:d.rows, cols:d.cols,
+    layer:(actDoc() ? actDoc().curLayer : 0)};
+  const spec = BY_ID[kind];
+  const draw = spec ? spec.draw : "rect";
+  if(draw === "pos" || kind === "RefTemplate") s.geom = {x:p1.x, y:p1.y};
+  else if(draw === "pts") s.points = [[p1.x,p1.y],[p2.x,p2.y]];
+  else if(draw === "text") s.geom = {x:p1.x, y:p1.y, w:200, h:30};
+  else s.geom = {x1:p1.x, y1:p1.y, x2:p2.x, y2:p2.y};
+  return s;
+}
+
+// ==================== 吸附 ====================
+const SNAP_PX = 10, INFER_PX = 4;
+let SNAP_HINT = null;
+function isConnector(s){ return CONNECTORS.has(s.kind); }
+function* iterShapes(doc){
+  for(const s of doc.shapes){
+    yield s;
+    if(s.children) yield* iterShapes({shapes:s.children});
+  }
+}
+function ensureUids(doc){
+  for(const s of iterShapes(doc)) if(!s.uid) s.uid = "u" + (B.uidSeq = B.uidSeq + 1);
+}
+function findByUid(doc, uid){
+  if(!uid) return null;
+  for(const s of iterShapes(doc)) if(s.uid === uid) return s;
+  return null;
+}
+function findAttach(doc, x, y, excludeUid, tol){
+  tol = tol === undefined ? SNAP_PX : tol;
+  let best = null;
+  const cands = [...iterShapes(doc)].reverse();
+  for(const s of cands){
+    if(s.uid === excludeUid || isConnector(s) || s.kind === "Polygon") continue;
+    const b = bboxLocal(s);
+    const w = b.x2 - b.x1, h = b.y2 - b.y1;
+    if(w <= 0 || h <= 0) continue;
+    const inside = x >= b.x1-tol && x <= b.x2+tol && y >= b.y1-tol && y <= b.y2+tol;
+    if(!inside) continue;
+    const d = Math.hypot(x - Math.max(b.x1, Math.min(b.x2, x)),
+                         y - Math.max(b.y1, Math.min(b.y2, y)));
+    if(!best || d < best.d){
+      best = {d, uid:s.uid, px:x, py:y, u:(x-b.x1)/w, v:(y-b.y1)/h};
+    }
+    if(d === 0) break;
+  }
+  return best ? {ref:best.uid, u:best.u, v:best.v, px:best.px, py:best.py} : null;
+}
+function syncAttachments(doc){
+  for(const s of iterShapes(doc)){
+    if(!isConnector(s) || !s.attach || !s.points) continue;
+    const last = s.points.length - 1;
+    [0, last].forEach(i => {
+      const a = s.attach[i];
+      if(!a) return;
+      const t = findByUid(doc, a.ref);
+      if(!t){ s.attach[i] = null; return; }
+      const b = bboxLocal(t);
+      const w = (b.x2-b.x1) || 1, h = (b.y2-b.y1) || 1;
+      s.points[i] = [Math.round(b.x1 + a.u*w), Math.round(b.y1 + a.v*h)];
+    });
+  }
+}
+function inferAttachments(doc, s){
+  if(!isConnector(s) || !s.points || s.points.length < 2) return;
+  const last = s.points.length - 1;
+  s.attach = [0, last].map(i => {
+    const p = s.points[i];
+    const t = findAttach(doc, p[0], p[1], s.uid, INFER_PX);
+    return t ? {ref:t.ref, u:t.u, v:t.v} : null;
+  });
+}
+function prepareDoc(doc){
+  ensureUids(doc);
+  ensureNms(doc);
+  for(const s of iterShapes(doc)) if(isConnector(s) && !s.attach) inferAttachments(doc, s);
+}
+
+// ==================== SVG 绘制 ====================
+function esc(v){
+  return String(v === undefined || v === null ? "" : v)
+    .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+// ==================== 线型 / 填充 / 渐变 ====================
+// 三个枚举与 .pic 字段一一对应（取值语义对齐 VisualField / Win32 GDI）：
+//   style.dash  → edgeStyle   0 实线 1 虚线 2 点线 3 点划线 4 双点划线
+//   style.hatch → backStyle   -2/-1 无填充，0 横线 1 竖线 2 正斜 3 反斜 4 十字 5 斜交叉
+//   style.grad  → direction   0 不渐变 1 水平 2 垂直（二色：fill → back）
+const DASHS = ["", "10,5", "1,5", "10,4,2,4", "10,4,2,4,2,4"];
+const DASH_LABEL = ["实线", "虚线", "点线", "点划线", "双点划线"];
+const HATCH = {0:"h", 1:"v", 2:"fd", 3:"bd", 4:"cross", 5:"diagcross"};
+const HATCH_LABEL = ["横线", "竖线", "正斜", "反斜", "十字", "斜交叉"];
+//: 填充方式下拉：值 -> 中文。一个下拉同时表达纯色/无填充/网纹/渐变，
+//: 落到 style 上就是 hatch（backStyle）/ grad（direction）/ transparent 三个键。
+const FILL_MODES = [
+  ["solid", "纯色填充"], ["none", "无填充"],
+  ["h0", "横线网纹"], ["h1", "竖线网纹"], ["h2", "正斜网纹"],
+  ["h3", "反斜网纹"], ["h4", "十字网纹"], ["h5", "斜交叉网纹"],
+  ["g1", "水平渐变"], ["g2", "垂直渐变"],
+];
+function fillModeOf(st){
+  if(st.hatch !== undefined && st.hatch >= 0) return "h" + st.hatch;
+  if(st.grad) return "g" + st.grad;
+  if(st.transparent) return "none";
+  return "solid";
+}
+function setFillMode(st, v){
+  delete st.hatch; delete st.grad; delete st.transparent;
+  if(v === "none"){ st.transparent = true; return; }
+  if(v && v[0] === "h"){ st.hatch = +v.slice(1); return; }
+  if(v && v[0] === "g"){ st.grad = +v.slice(1); return; }
+}
+let DEFS = "", DEFS_SEQ = 0;
+
+function hatchSvg(id, pat, step, fg, bg){
+  const s = Math.max(2, step);
+  const d = {
+    h: `M 0,0 H ${s}`, v: `M 0,0 V ${s}`,
+    fd: `M 0,${s} L ${s},0`, bd: `M 0,0 L ${s},${s}`,
+    cross: `M 0,0 H ${s} M 0,0 V ${s}`,
+    diagcross: `M 0,${s} L ${s},0 M 0,0 L ${s},${s}`,
+  }[pat];
+  return `<pattern id="${id}" patternUnits="userSpaceOnUse" width="${s}" height="${s}">`
+       + `<rect width="${s}" height="${s}" fill="${esc(bg)}"/>`
+       + `<path d="${d}" stroke="${esc(fg)}" stroke-width="1"/></pattern>`;
+}
+
+/** 面填充：网纹 pattern > 二色渐变 > 纯色。 */
+function fillOf(st){
+  const fg = st.fore || "#000000", bg = st.fill || "#ffffff";
+  const h = st.hatch;
+  if(h !== undefined && h !== null && h >= 0 && HATCH[h] !== undefined){
+    const id = "hp" + (++DEFS_SEQ);
+    DEFS += hatchSvg(id, HATCH[h], st.step || 8, fg, bg);
+    return `fill="url(#${id})"`;
+  }
+  if(st.grad === 1 || st.grad === 2){
+    const id = "lg" + (++DEFS_SEQ);
+    const c = st.grad === 2 ? 'x1="0" y1="0" x2="0" y2="1"' : 'x1="0" y1="0" x2="1" y2="0"';
+    const c2 = st.back || "#9aa3ad";
+    DEFS += `<linearGradient id="${id}" ${c}>`
+         + `<stop offset="0" stop-color="${esc(bg)}"/><stop offset="1" stop-color="${esc(c2)}"/>`
+         + `</linearGradient>`;
+    return `fill="url(#${id})"`;
+  }
+  return st.fill ? `fill="${esc(st.fill)}"` : `fill="none"`;
+}
+
+/** 描边：颜色 + 线宽 + 线型虚线。 */
+function strokeOf(st, defW){
+  const w = st.width || defW || 1;
+  let d = DASHS[st.dash || 0] || "";
+  // 点线按图元自带的 nStep 走（信号线原图是 1px 点、间距 2~3）
+  if((st.dash === 2 || st.dash === 5) && st.step) d = "1," + Math.max(1, st.step);
+  return `stroke="${esc(st.edge || "#333")}" stroke-width="${w}" vector-effect="non-scaling-stroke"`
+       + (d ? ` stroke-dasharray="${d}" stroke-linecap="round"` : "");
+}
+
+function strokeAttr(style, defW){
+  return strokeOf(style, defW) + ` fill="none"`;
+}
+
+/** 弧类（SCArc 圆弧 / Chord 弓形 / Pie 扇形）的路径。
+ *  角度按屏幕坐标：0° 指向右侧，90° 指向下方，与 VF 的落点方向一致。 */
+function arcPath(x1, y1, w, h, a0, a1, mode){
+  const cx = x1 + w/2, cy = y1 + h/2, rx = w/2, ry = h/2;
+  const pt = (a) => {
+    const r = (a * Math.PI) / 180;
+    return [cx + rx * Math.cos(r), cy + ry * Math.sin(r)];
+  };
+  const [sx, sy] = pt(a0), [ex, ey] = pt(a1);
+  const large = Math.abs(a1 - a0) > 180 ? 1 : 0;
+  const sweep = a1 > a0 ? 1 : 0;
+  const arc = `A ${rx} ${ry} 0 ${large} ${sweep} ${ex} ${ey}`;
+  if(mode === "pie") return `M ${cx} ${cy} L ${sx} ${sy} ${arc} Z`;
+  if(mode === "chord") return `M ${sx} ${sy} ${arc} Z`;
+  return `M ${sx} ${sy} ${arc}`;
+}
+function drawShapeSvg(s, ox, oy){
+  const html = drawShapeBody(s, ox, oy);
+  const a = s.style && s.style.alpha;
+  return (a !== undefined && a !== null && a < 1) ? `<g opacity="${a}">${html}</g>` : html;
+}
+function drawShapeBody(s, ox, oy){
+  const st = s.style || {};
+  const stroke = strokeOf(st, 1);
+  const k = s.kind;
+
+  if(s.kind === "Group"){
+    return (s.children || []).map(c => drawShapeSvg(c, ox, oy)).join("");
+  }
+  if(s.points && s.points.length){
+    const fill = fillOf(st);
+    const pts = s.points.map(([x,y]) => `${x+ox},${y+oy}`).join(" ");
+    if(k === "Polygon") return `<polygon points="${pts}" ${fill} ${stroke}/>`;
+    if(k === "PolyLine") return `<polyline points="${pts}" ${strokeAttr(st, 2)}/>`;
+    if(k === "Pipe") return `<polyline points="${pts}" stroke="${esc(st.back || st.edge || "#9aa3ad")}" stroke-width="${st.width || 12}" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity=".9"/>`;
+    return `<line x1="${s.points[0][0]+ox}" y1="${s.points[0][1]+oy}"
+             x2="${s.points[s.points.length-1][0]+ox}" y2="${s.points[s.points.length-1][1]+oy}"
+             ${strokeAttr(st, 2)}/>`;
+  }
+  const g = s.geom || {};
+  if(k === "Text"){
+    const x = (g.x || 0) + ox, y = (g.y || 0) + oy;
+    const size = s.size || 16;
+    return `<text x="${x}" y="${y + size}" font-size="${size}"
+             fill="${esc(st.fore || "#000080")}" style="user-select:none">${esc(s.text)}</text>`;
+  }
+  if(k === "RefTemplate" && s.template){
+    // 真实外观：后端按模板 + bind 渲染成小 SVG 贴上来，不再画占位框
+    const x = (g.x || 0) + ox, y = (g.y || 0) + oy;
+    const sc = s.scale || 1;
+    const w = (s.tw || 140) * sc, h = (s.th || 70) * sc;
+    const u = "/api/tpl/ref?rel=" + encodeURIComponent(s.template)
+            + "&bind=" + encodeURIComponent(JSON.stringify(s.bind || {}))
+            + "&scale=" + sc;
+    return `<image x="${x}" y="${y}" width="${w}" height="${h}" href="${u}"` +
+           ` preserveAspectRatio="none" style="pointer-events:none"/>`;
+  }
+  if(POS_ONLY.has(k) || k === "RefTemplate"){
+    const x = (g.x || 0) + ox, y = (g.y || 0) + oy;
+    const label = k === "RefTemplate" ? (s.template || "未选模板") : (s.caption || k);
+    return `<g>
+      <rect x="${x}" y="${y}" width="140" height="70" fill="#f8fafc" stroke="#8a94a6"
+            stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
+      <text x="${x+6}" y="${y+16}" font-size="11" fill="#5b6470">${esc(k)}</text>
+      <text x="${x+6}" y="${y+32}" font-size="10.5" fill="#98a0aa">${esc(label.slice(0,22))}</text>
+    </g>`;
+  }
+  const b = bboxLocal(s);
+  const x1 = b.x1 + ox, y1 = b.y1 + oy;
+  const w = Math.max(1, b.x2 - b.x1), h = Math.max(1, b.y2 - b.y1);
+  const fill = fillOf(st);
+
+  if(k === "Ellipse") return `<ellipse cx="${x1+w/2}" cy="${y1+h/2}" rx="${w/2}" ry="${h/2}" ${fill} ${stroke}/>`;
+  if(k === "RoundRect") return `<rect x="${x1}" y="${y1}" width="${w}" height="${h}" rx="${s.radius || 0}" ry="${s.radius || 0}" ${fill} ${stroke}/>`;
+  if(k === "Table"){
+    const rows = Math.max(1, s.rows || 4), cols = Math.max(1, s.cols || 3);
+    let out = `<rect x="${x1}" y="${y1}" width="${w}" height="${h}" fill="#fff" ${stroke}/>`;
+    for(let r = 1; r < rows; r++){
+      const yy = y1 + h*r/rows;
+      out += `<line x1="${x1}" y1="${yy}" x2="${x1+w}" y2="${yy}" stroke="${esc(st.inline || "#999")}" vector-effect="non-scaling-stroke"/>`;
+    }
+    for(let c = 1; c < cols; c++){
+      const xx = x1 + w*c/cols;
+      out += `<line x1="${xx}" y1="${y1}" x2="${xx}" y2="${y1+h}" stroke="${esc(st.inline || "#999")}" vector-effect="non-scaling-stroke"/>`;
+    }
+    return out;
+  }
+  if(k === "SCArc"){
+    const d = arcPath(x1, y1, w, h, s.a0 === undefined ? 180 : s.a0, s.a1 === undefined ? 360 : s.a1, "arc");
+    return `<path d="${d}" fill="none" ${stroke} stroke-linecap="round"/>`;
+  }
+  if(k === "Chord"){
+    const d = arcPath(x1, y1, w, h, s.a0 === undefined ? 0 : s.a0, s.a1 === undefined ? 180 : s.a1, "chord");
+    return `<path d="${d}" ${fill} ${stroke}/>`;
+  }
+  if(k === "Pie"){
+    const d = arcPath(x1, y1, w, h, s.a0 === undefined ? 0 : s.a0, s.a1 === undefined ? 90 : s.a1, "pie");
+    return `<path d="${d}" ${fill} ${stroke}/>`;
+  }
+  // 默认矩形 + 文本
+  let out = `<rect x="${x1}" y="${y1}" width="${w}" height="${h}" ${fill} ${stroke}/>`;
+  const label = s.text || s.caption || "";
+  if(k === "DataLink"){
+    out += `<text x="${x1+w/2}" y="${y1+h/2+5}" font-size="13" text-anchor="middle" fill="#1f2329">${esc(label || s.tag || "")}</text>`;
+    if(s.tag) out += `<text x="${x1+4}" y="${y1+13}" font-size="9.5" fill="#8a9099">${esc(s.tag)}</text>`;
+  }else if(k === "Bar"){
+    out += `<rect x="${x1+2}" y="${y1+h*0.55}" width="${Math.max(2,w-4)}" height="${Math.max(2,h*0.4)}"
+             fill="${esc(st.fill || "#3fb950")}" opacity=".9"/>`;
+  }else if(k === "AlmIcon"){
+    out = `<circle cx="${x1+w/2}" cy="${y1+h/2}" r="${Math.min(w,h)/2}" fill="#ffe8a3" stroke="#a07500" vector-effect="non-scaling-stroke"/>
+           <text x="${x1+w/2}" y="${y1+h/2+6}" font-size="${Math.min(w,h)*0.8}" text-anchor="middle" fill="#7a5500">!</text>`;
+  }else if(label){
+    out += `<text x="${x1+w/2}" y="${y1+h/2+5}" font-size="13" text-anchor="middle" fill="${esc(st.fore || "#1f2329")}">${esc(label)}</text>`;
+  }
+  return out;
+}
+
+/** 页面背景网格（页面属性里开关），用 pattern 画，不逐线生成。 */
+function pageGridSvg(doc){
+  const pg = doc.page || {};
+  if(!pg.grid) return "";
+  const W = pg.width || 1920, H = pg.height || 960;
+  const gs = Math.max(4, pg.gridSize || 20);
+  const id = "pggrid" + (++DEFS_SEQ);
+  DEFS += `<pattern id="${id}" width="${gs}" height="${gs}" patternUnits="userSpaceOnUse">`
+        + `<path d="M ${gs} 0 L 0 0 0 ${gs}" fill="none" stroke="#e3e9f2" stroke-width="1"/>`
+        + `</pattern>`;
+  return `<rect x="${doc.bx}" y="${doc.by}" width="${W}" height="${H}" fill="url(#${id})" pointer-events="none"/>`;
+}
+
+function renderAll(){
+  const parts = [];
+  DEFS = ""; DEFS_SEQ = 0;      // 每帧重建 pattern / gradient 定义
+  B.docs.forEach((doc, di) => {
+    const active = (di === B.act);
+    const flash = (B.flash === doc.name);
+    const W = doc.page.width || 1920, H = doc.page.height || 960;
+    const boxStroke = flash ? "#f0a020" : (active ? "#2d6cdf" : "#c9ced6");
+    const boxWidth = flash ? 4 : (active ? 2 : 1);
+    // 页面阴影 + 纸面
+    parts.push(`<g data-doc="${di}">
+      <rect x="${doc.bx+3}" y="${doc.by+34}" width="${W}" height="${H}" fill="#000" opacity=".07" rx="2"/></g>`);
+    if(flash){
+      parts.push(`<rect x="${doc.bx-6}" y="${doc.by-6}" width="${W+12}" height="${H+12}" rx="4"
+        fill="none" stroke="#f0a020" stroke-width="3" opacity=".55" vector-effect="non-scaling-stroke"/>`);
+    }
+    parts.push(`<g data-doc="${di}">
+      <rect x="${doc.bx}" y="${doc.by}" width="${W}" height="${H}" fill="${esc(doc.page.bg || "#ffffff")}"
+            stroke="${boxStroke}" stroke-width="${boxWidth}" vector-effect="non-scaling-stroke"/>
+      ${pageGridSvg(doc)}
+      <rect x="${doc.bx}" y="${doc.by-26}" width="${W}" height="26" rx="4"
+            fill="${flash ? "#fbe8c8" : (active ? "#dbe8fa" : "#f1f3f6")}"/>
+      <text class="dt" x="${doc.bx+10}" y="${doc.by-8}" font-size="13" fill="${flash ? "#8a5200" : (active ? "#1c4ea6" : "#5b6470")}"
+            font-weight="600">${esc(doc.name)}</text>
+      <text class="dm" x="${doc.bx+W-10}" y="${doc.by-8}" font-size="11" fill="#98a0aa" text-anchor="end">${W} × ${H}</text>
+    </g>`);
+    // 真实渲染预览（可选）或自绘
+    const pv = B.preview[doc.name];
+    if(pv){
+      parts.push(`<image x="${doc.bx}" y="${doc.by}" width="${W}" height="${H}" href="${pv}" preserveAspectRatio="none"/>`);
+    }else{
+      const shapes = doc.shapes.map(s => drawShapeSvg(s, doc.bx, doc.by)).join("");
+      parts.push(`<g>${shapes}</g>`);
+    }
+  });
+  // 吸附提示
+  if(SNAP_HINT){
+    const d = B.docs[SNAP_HINT.di], t = d && findByUid(d, SNAP_HINT.ref);
+    if(t){
+      const b = bboxLocal(t);
+      parts.push(`<rect x="${b.x1+d.bx}" y="${b.y1+d.by}" width="${b.x2-b.x1}" height="${b.y2-b.y1}"
+        fill="none" stroke="#ff8c00" stroke-width="1.5" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/>`);
+    }
+  }
+  // 框选矩形
+  const MD = B.drag;
+  if(MD && MD.mode === "marquee" && MD.moved){
+    const x = Math.min(MD.x0, MD.x1), y = Math.min(MD.y0, MD.y1);
+    const w2 = Math.abs(MD.x1 - MD.x0), h2 = Math.abs(MD.y1 - MD.y0);
+    parts.push(`<rect x="${x}" y="${y}" width="${w2}" height="${h2}" fill="rgba(45,108,223,.07)"
+      stroke="#2d6cdf" stroke-width="1" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/>`);
+  }
+  // 选中框：少量时逐个标，多选（>30）只画一个联合包围框，避免糊成一片
+  if(B.sel.length > 30){
+    const boxes = B.sel.map(bboxWorld).filter(Boolean);
+    if(boxes.length){
+      const ux1 = Math.min(...boxes.map(b => b.x1)), uy1 = Math.min(...boxes.map(b => b.y1));
+      const ux2 = Math.max(...boxes.map(b => b.x2)), uy2 = Math.max(...boxes.map(b => b.y2));
+      parts.push(`<rect x="${ux1}" y="${uy1}" width="${Math.max(1,ux2-ux1)}" height="${Math.max(1,uy2-uy1)}"
+        fill="none" stroke="#2d6cdf" stroke-width="1.5" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>`);
+    }
+  }else{
+    B.sel.forEach(ref => {
+      const b = bboxWorld(ref);
+      if(!b) return;
+      parts.push(`<rect x="${b.x1}" y="${b.y1}" width="${Math.max(1,b.x2-b.x1)}" height="${Math.max(1,b.y2-b.y1)}"
+        fill="none" stroke="#2d6cdf" stroke-width="1.5" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>`);
+      [[b.x1,b.y1],[b.x2,b.y1],[b.x2,b.y2],[b.x1,b.y2]].forEach(([x,y]) => {
+        parts.push(`<rect x="${x-3.5}" y="${y-3.5}" width="7" height="7" fill="#2d6cdf" stroke="#fff"
+          stroke-width="1" vector-effect="non-scaling-stroke"/>`);
+      });
+    });
+  }
+  // 绘制中的草稿已实时写进 shapes，无需另画 ghost
+  svgG.innerHTML = (DEFS ? `<defs>${DEFS}</defs>` : "") + parts.join("");
+  applyView();
+}
+function applyView(){
+  svgG.setAttribute("transform", `translate(${B.vx},${B.vy}) scale(${B.k})`);
+  el("zoomTag").textContent = Math.round(B.k*100) + "%";
+  const s = 28 * B.k;
+  el("dots").style.backgroundSize = `${s}px ${s}px`;
+  el("dots").style.backgroundPosition = `${B.vx % s}px ${B.vy % s}px`;
+  // 缩得很小时把页面名放大回来，总览时仍能看清是哪张画面
+  const tf = 13 / Math.max(B.k, 0.34);
+  svgG.querySelectorAll("text.dt").forEach(t => t.setAttribute("font-size", tf.toFixed(1)));
+  svgG.querySelectorAll("text.dm").forEach(t => t.setAttribute("font-size", (tf * 0.82).toFixed(1)));
+}
+
+// ==================== 命中测试 ====================
+function hitTest(worldX, worldY){
+  for(let di = B.docs.length - 1; di >= 0; di--){
+    const doc = B.docs[di];
+    for(let i = doc.shapes.length - 1; i >= 0; i--){
+      const b = bboxLocal(doc.shapes[i]);
+      const x1 = b.x1 + doc.bx, y1 = b.y1 + doc.by;
+      const x2 = b.x2 + doc.bx, y2 = b.y2 + doc.by;
+      if(worldX >= x1-4 && worldX <= x2+4 && worldY >= y1-4 && worldY <= y2+4) return {d:di, i};
+    }
+  }
+  return null;
+}
+function hitDoc(worldX, worldY){
+  for(let di = B.docs.length - 1; di >= 0; di--){
+    const doc = B.docs[di];
+    const W = doc.page.width || 1920, H = doc.page.height || 960;
+    if(worldX >= doc.bx && worldX <= doc.bx + W &&
+       worldY >= doc.by - 26 && worldY <= doc.by + H) return di;
+  }
+  return -1;
+}
+function hitDocHead(worldX, worldY){
+  for(let di = B.docs.length - 1; di >= 0; di--){
+    const doc = B.docs[di];
+    const W = doc.page.width || 1920;
+    if(worldX >= doc.bx && worldX <= doc.bx + W &&
+       worldY >= doc.by - 26 && worldY <= doc.by) return di;
+  }
+  return -1;
+}
+function isSelected(ref){ return B.sel.some(r => r.d === ref.d && r.i === ref.i); }
+
+// ==================== 交互 ====================
+let panning = false, panSX = 0, panSY = 0, spaceDown = false;
+let drawOrigin = null;
+
+board.addEventListener("pointerdown", (ev) => {
+  if(ev.button === 1 || (ev.button === 0 && spaceDown)){ beginPan(ev); return; }
+  if(ev.button !== 0) return;
+  const w = toWorld(ev.clientX, ev.clientY);
+
+  if(B.tool !== "select"){
+    const di = B.act;
+    if(di < 0){ toast("先新建或选中一个 PIC 页面", true); return; }
+    const doc = B.docs[di];
+    const p = toLocal(w, doc);
+
+    // 折线 / 多边形 / 管道：逐点点控制点，右键或双击收尾
+    if(MULTI.has(B.tool)){
+      // 换了一页就先把上一条收掉
+      if(B.pen && B.pen.d !== di) finishPen(true);
+      const pen = B.pen;
+      if(pen){
+        const s0 = doc.shapes[pen.i];
+        if(!s0){ B.pen = null; return; }
+        const pts = s0.points || [];
+        // 与"上一个已确认的顶点"比距离：最后一个点始终是跟随光标的临时点，
+        // 拿它比较会让每次点击都判成误触（这就是之前连点加不上顶点的原因）。
+        const prev = pts.length >= 2 ? pts[pts.length - 2] : pts[0];
+        const px = Math.round(p.x), py = Math.round(p.y);
+        if(!prev || Math.hypot(px - prev[0], py - prev[1]) > 2 / B.k){
+          if(pts.length) pts[pts.length - 1] = [px, py];   // 确认当前游标点
+          else pts.push([px, py]);
+          pts.push([px, py]);                              // 再挂一个新的游标点
+          doc.dirty = true;
+        }
+        renderAll(); refreshPanels();
+        return;
+      }
+      const s = newShape(B.tool, p, p);
+      s.uid = "u" + (B.uidSeq = B.uidSeq + 1);
+      s.points = [[Math.round(p.x), Math.round(p.y)], [Math.round(p.x), Math.round(p.y)]];
+      if(isConnector(s)) s.attach = [null, null];
+      doc.shapes.push(s);
+      B.sel = [{d:di, i:doc.shapes.length - 1}];
+      doc.dirty = true;
+      B.pen = {d:di, i:doc.shapes.length - 1};
+      updateHint();
+      renderAll(); refreshPanels();
+      return;
+    }
+
+    const s = newShape(B.tool, p, p);
+    s.uid = "u" + (B.uidSeq = B.uidSeq + 1);
+    if(isConnector(s)){
+      const t = findAttach(doc, p.x, p.y, s.uid);
+      if(t){ s.points[0] = [t.px, t.py]; }
+      s.attach = [t ? {ref:t.ref, u:t.u, v:t.v} : null, null];
+    }
+    doc.shapes.push(s);
+    B.sel = [{d:di, i:doc.shapes.length-1}];
+    doc.dirty = true;
+    drawOrigin = (s.points && s.points.length) ? {x:s.points[0][0], y:s.points[0][1]} : p;
+    B.drag = {mode:"draw", d:di, i:doc.shapes.length-1,
+              sx:drawOrigin.x, sy:drawOrigin.y};
+    renderAll(); refreshPanels();
+    return;
+  }
+
+  // select 模式
+  const ref = hitTest(w.x, w.y);
+  if(ref){
+    const doc = B.docs[ref.d];
+    if(ev.ctrlKey || ev.shiftKey){
+      const k = B.sel.findIndex(r => r.d === ref.d && r.i === ref.i);
+      if(k >= 0) B.sel.splice(k, 1); else B.sel.push(ref);
+      renderAll(); refreshPanels();
+      return;
+    }
+    if(!isSelected(ref)) B.sel = [ref];
+    B.act = ref.d;
+    const s = doc.shapes[ref.i];
+    if(isConnector(s)) s.attach = null;
+    const orig = {};
+    B.sel.forEach(r => {
+      const sc = B.docs[r.d].shapes[r.i];
+      if(sc) orig[r.d + ":" + r.i] = JSON.parse(JSON.stringify(sc));
+    });
+    const start = toLocal(w, doc);
+    B.drag = {mode:"move", d:ref.d, i:ref.i, sx:start.x, sy:start.y, orig, w0:w};
+    renderAll(); refreshPanels();
+    return;
+  }
+  const head = hitDocHead(w.x, w.y);
+  if(head >= 0){
+    B.act = head;
+    const doc = B.docs[head];
+    B.drag = {mode:"page", d:head, opx:doc.bx, opy:doc.by, w0:w};
+    renderAll(); refreshPanels();
+    return;
+  }
+  const hi = hitDoc(w.x, w.y);
+  if(hi >= 0){
+    // 页面内空白处按下：起一个框选（拖出矩形选一片；只按不动就是点空白清空选择）
+    B.act = hi;
+    const add = ev.ctrlKey || ev.shiftKey;
+    const base = add ? B.sel.slice() : [];
+    if(!add) B.sel = [];
+    B.drag = {mode:"marquee", d:hi, x0:w.x, y0:w.y, x1:w.x, y1:w.y, add, base, moved:false};
+    renderAll(); refreshPanels();
+    return;
+  }
+  if(!ev.ctrlKey) B.sel = [];
+  beginPan(ev);
+  renderAll(); refreshPanels();
+});
+
+/** 收尾逐点绘制。commit=false 表示取消（回滚这条图元）。 */
+function finishPen(commit){
+  const pen = B.pen;
+  B.pen = null;
+  if(!pen){ updateHint(); return; }
+  const doc = B.docs[pen.d];
+  const s = doc && doc.shapes[pen.i];
+  if(!s){ updateHint(); renderAll(); refreshPanels(); return; }
+  // 丢掉与上一个点重合的光标点
+  if(s.points && s.points.length >= 2){
+    const a = s.points[s.points.length - 1], b = s.points[s.points.length - 2];
+    if(Math.abs(a[0] - b[0]) < 2 && Math.abs(a[1] - b[1]) < 2) s.points.pop();
+  }
+  const min = s.kind === "Polygon" ? 3 : 2;
+  const n = s.points ? s.points.length : 0;
+  if(!commit || n < min){
+    const k = doc.shapes.indexOf(s);
+    if(k >= 0) doc.shapes.splice(k, 1);
+    doc.dirty = true;
+    B.sel = [];
+    if(commit && n < min) toast(`${s.kind} 至少要 ${min} 个点，已放弃`, true);
+  }else{
+    if(isConnector(s)){
+      s.attach = s.points.map(pt => {
+        const t = findAttach(doc, pt[0], pt[1], s.uid);
+        return t ? {ref:t.ref, u:t.u, v:t.v} : null;
+      });
+      s.attach[0] = s.attach[0] || null;
+      s.attach[s.attach.length - 1] = s.attach[s.attach.length - 1] || null;
+    }
+    doc.dirty = true;
+  }
+  setTool("select");
+  updateHint();
+  renderAll(); refreshPanels();
+}
+
+function updateHint(){
+  const h = el("hint");
+  if(!h) return;
+  h.textContent = B.pen
+    ? "逐点绘制中：单击添加控制点 · 右键 / 双击 / 回车结束 · Esc 取消"
+    : (MULTI.has(B.tool)
+        ? "在页面上单击开始逐点绘制（右键 / 双击 / 回车结束）"
+        : "滚轮缩放 · 拖空白平移 · 左栏选图元后在页面上拖动绘制");
+}
+
+function beginPan(ev){
+  panning = true;
+  viewport.classList.add("panning");
+  panSX = ev.clientX - B.vx; panSY = ev.clientY - B.vy;
+  viewport.setPointerCapture(ev.pointerId);
+}
+
+window.addEventListener("pointermove", (ev) => {
+  if(panning){ B.vx = ev.clientX - panSX; B.vy = ev.clientY - panSY; applyView(); return; }
+  // 逐点绘制中：最后一个点跟着光标走（橡皮筋）
+  if(B.pen){
+    const doc = B.docs[B.pen.d], s = doc && doc.shapes[B.pen.i];
+    if(s && s.points && s.points.length >= 2){
+      const p = toLocal(toWorld(ev.clientX, ev.clientY), doc);
+      s.points[s.points.length - 1] = [Math.round(p.x), Math.round(p.y)];
+      SNAP_HINT = null;
+      renderAll();
+    }
+    return;
+  }
+  const D = B.drag;
+  if(!D) return;
+  const w = toWorld(ev.clientX, ev.clientY);
+
+  if(D.mode === "page"){
+    const doc = B.docs[D.d];
+    doc.bx = D.opx + (w.x - D.w0.x);
+    doc.by = D.opy + (w.y - D.w0.y);
+    renderAll();
+    return;
+  }
+  const doc = B.docs[D.d];
+  if(!doc){ B.drag = null; return; }
+  const p = toLocal(w, doc);
+
+  if(D.mode === "marquee"){
+    D.x1 = w.x; D.y1 = w.y;
+    if(Math.abs(D.x1 - D.x0) > 3 / B.k || Math.abs(D.y1 - D.y0) > 3 / B.k) D.moved = true;
+    SNAP_HINT = null;
+    if(D.moved){
+      const rx1 = Math.min(D.x0, D.x1), rx2 = Math.max(D.x0, D.x1);
+      const ry1 = Math.min(D.y0, D.y1), ry2 = Math.max(D.y0, D.y1);
+      const lx1 = rx1 - doc.bx, lx2 = rx2 - doc.bx;
+      const ly1 = ry1 - doc.by, ly2 = ry2 - doc.by;
+      const picked = [];
+      doc.shapes.forEach((s, i) => {
+        const b = bboxLocal(s);
+        if(b.x1 <= lx2 && b.x2 >= lx1 && b.y1 <= ly2 && b.y2 >= ly1) picked.push({d:D.d, i});
+      });
+      B.sel = D.add
+        ? D.base.concat(picked.filter(pk => !D.base.some(r => r.d === pk.d && r.i === pk.i)))
+        : picked;
+    }
+    renderAll(); refreshPanels();
+    return;
+  }
+
+  if(D.mode === "draw"){
+    const s = doc.shapes[D.i];
+    if(!s) return;
+    if(isConnector(s)){
+      const t = findAttach(doc, p.x, p.y, s.uid);
+      SNAP_HINT = t ? {di:D.d, ref:t.ref} : null;
+      resizeTo(s, D.sx, D.sy, t ? t.px : p.x, t ? t.py : p.y);
+      s.attach[1] = t ? {ref:t.ref, u:t.u, v:t.v} : null;
+    }else{
+      SNAP_HINT = null;
+      resizeTo(s, D.sx, D.sy, p.x, p.y);
+    }
+    D.ghost = null;
+    renderAll();
+    return;
+  }
+
+  if(D.mode === "move"){
+    const dx = p.x - D.sx, dy = p.y - D.sy;
+    B.sel.forEach(r => {
+      const s2 = B.docs[r.d].shapes[r.i];
+      const o = D.orig[r.d + ":" + r.i];
+      if(s2 && o) moveShape(s2, o, dx, dy);
+    });
+    B.sel.forEach(r => syncAttachments(B.docs[r.d]));
+    renderAll();
+  }
+});
+
+function endDrag(){
+  if(panning){
+    panning = false;
+    viewport.classList.remove("panning");
+    return;
+  }
+  const D = B.drag;
+  if(!D){ return; }
+  const doc = B.docs[D.d];
+  if(D.mode === "draw" && doc){
+    const s = doc.shapes[D.i];
+    if(s){
+      const b = bboxLocal(s);
+      if(Math.abs(b.x2-b.x1) < 3 && Math.abs(b.y2-b.y1) < 3){
+        resizeTo(s, D.sx, D.sy, D.sx + 160, D.sy + 90);
+      }
+      if(isConnector(s) && s.points){
+        const last = s.points.length - 1;
+        s.attach = [0, last].map(i => {
+          const t = findAttach(doc, s.points[i][0], s.points[i][1], s.uid);
+          return t ? {ref:t.ref, u:t.u, v:t.v} : null;
+        });
+      }
+      doc.dirty = true;
+    }
+    setTool("select");
+  }
+  if(D.mode === "page"){ if(doc) doc.dirty = true; saveLayout(); }
+  if(D.mode === "marquee" && !D.moved && !D.add){
+    B.sel = [];          // 只是点了一下页面空白：清空选择
+  }
+  SNAP_HINT = null;
+  B.drag = null;
+  renderAll(); refreshPanels();
+}
+window.addEventListener("pointerup", endDrag);
+window.addEventListener("pointercancel", endDrag);
+
+// 滚轮缩放
+viewport.addEventListener("wheel", (ev) => {
+  ev.preventDefault();
+  const r = board.getBoundingClientRect();
+  const cx = ev.clientX - r.left, cy = ev.clientY - r.top;
+  const f = ev.deltaY < 0 ? 1.12 : 1/1.12;
+  const nk = Math.min(6, Math.max(0.05, B.k * f));
+  const ratio = nk / B.k;
+  B.vx = cx - (cx - B.vx) * ratio;
+  B.vy = cy - (cy - B.vy) * ratio;
+  B.k = nk;
+  applyView();
+}, {passive:false});
+
+board.addEventListener("dblclick", (ev) => {
+  if(B.pen){ ev.preventDefault(); finishPen(true); }
+});
+
+// ==================== 复制 / 剪切 / 粘贴（Ctrl+C / X / V） ====================
+let CLIP = null;          // {shapes:[...]}：内部剪贴板，跨页面可用
+let PASTE_N = 1;          // 连续粘贴的偏移倍数
+
+function deleteSelection(){
+  if(!B.sel.length) return 0;
+  const n = B.sel.length;
+  B.sel.slice().sort((a, b) => a.d - b.d || b.i - a.i).forEach(r => {
+    const d = B.docs[r.d];
+    if(d && d.shapes[r.i]){ d.shapes.splice(r.i, 1); d.dirty = true; }
+  });
+  B.sel = []; renderAll(); refreshPanels();
+  return n;
+}
+
+function copySelection(cut){
+  if(!B.sel.length){ toast("先选中图元", true); return 0; }
+  const refs = B.sel.slice().sort((a, b) => a.d - b.d || a.i - b.i);
+  const shapes = refs.map(r => {
+    const s = B.docs[r.d] && B.docs[r.d].shapes[r.i];
+    return s ? JSON.parse(JSON.stringify(s)) : null;
+  }).filter(Boolean);
+  if(!shapes.length) return 0;
+  CLIP = {shapes, at: Date.now()};
+  PASTE_N = 1;
+  try{ localStorage.setItem("pic.board.clip", JSON.stringify(CLIP)); }catch(e){}
+  if(cut){ deleteSelection(); toast(`已剪切 ${shapes.length} 个`); }
+  else toast(`已复制 ${shapes.length} 个`);
+  return shapes.length;
+}
+
+function readClip(){
+  if(CLIP) return CLIP;
+  try{
+    const v = JSON.parse(localStorage.getItem("pic.board.clip") || "null");
+    if(v && v.shapes && v.shapes.length) CLIP = v;
+  }catch(e){}
+  return CLIP;
+}
+
+function pasteClip(){
+  const doc = actDoc();
+  if(!doc){ toast("先选中一个页面", true); return 0; }
+  const c = readClip();
+  if(!c || !c.shapes || !c.shapes.length){ toast("剪贴板是空的", true); return 0; }
+  const off = 24 * PASTE_N++;
+  const added = [];
+  const fresh = [];
+  c.shapes.forEach(src0 => {
+    const s = JSON.parse(JSON.stringify(src0));
+    if(s.points) s.points = s.points.map(p => [p[0] + off, p[1] + off]);
+    else if(s.geom && "x1" in s.geom){
+      s.geom.x1 += off; s.geom.y1 += off; s.geom.x2 += off; s.geom.y2 += off;
+    }else if(s.geom){
+      s.geom.x = (s.geom.x || 0) + off; s.geom.y = (s.geom.y || 0) + off;
+    }
+    if(s.children) s.children = JSON.parse(JSON.stringify(s.children));  // 组合整组搬
+    s.uid = "u" + (B.uidSeq = B.uidSeq + 1);
+    s.attach = null;
+    fresh.push(s);
+  });
+  reNumberShapes(doc, fresh);          // 粘贴出来的图元重新编号，不跟原件撞名
+  fresh.forEach(s => {
+    ensureLayers(doc);
+    doc.shapes.push(s);
+    added.push({d: B.act, i: doc.shapes.length - 1});
+  });
+  doc.dirty = true;
+  B.sel = added;
+  renderAll(); refreshPanels();
+  toast(`已粘贴 ${added.length} 个`);
+  return added.length;
+}
+
+window.addEventListener("keydown", (ev) => {
+  if(ev.target.tagName === "INPUT" || ev.target.tagName === "SELECT" || ev.target.tagName === "TEXTAREA") return;
+  const mod = ev.ctrlKey || ev.metaKey;
+  if(mod && !ev.shiftKey && !ev.altKey){
+    const k = (ev.key || "").toLowerCase();
+    if(k === "s"){ ev.preventDefault(); saveDirty(); return; }
+    if(k === "c"){ if(copySelection(false)) ev.preventDefault(); return; }
+    if(k === "x"){ if(copySelection(true)) ev.preventDefault(); return; }
+    if(k === "v"){ if(pasteClip()) ev.preventDefault(); return; }
+  }
+  if(B.pen){
+    if(ev.key === "Enter"){ finishPen(true); ev.preventDefault(); return; }
+    if(ev.key === "Escape"){ finishPen(false); ev.preventDefault(); return; }
+  }
+  if(ev.code === "Space" && !ev.repeat){ spaceDown = true; viewport.classList.add("pan"); ev.preventDefault(); }
+  if(ev.code === "KeyF"){ fitAll(); }
+  if((ev.ctrlKey || ev.metaKey) && (ev.key === "a" || ev.key === "A")){
+    const d = actDoc();
+    if(d){ B.sel = d.shapes.map((s, i) => ({d:B.act, i})); renderAll(); refreshPanels(); }
+    ev.preventDefault();
+  }
+  if(ev.code === "Escape"){ B.sel = []; setTool("select"); el("picker").classList.remove("show"); renderAll(); refreshPanels(); }
+  if((ev.key === "Delete" || ev.key === "Backspace") && B.sel.length){
+    deleteSelection();
+    ev.preventDefault();
+  }
+});
+window.addEventListener("keyup", (ev) => {
+  if(ev.code === "Space"){ spaceDown = false; viewport.classList.remove("pan"); }
+});
+
+// ==================== 视图 ====================
+function contentBox(){
+  if(!B.docs.length) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  B.docs.forEach(d => {
+    const W = d.page.width || 1920, H = d.page.height || 960;
+    x0 = Math.min(x0, d.bx); y0 = Math.min(y0, d.by - 26);
+    x1 = Math.max(x1, d.bx + W); y1 = Math.max(y1, d.by + H);
+  });
+  return {x0, y0, w:x1-x0, h:y1-y0};
+}
+function fitAll(){
+  const b = contentBox();
+  if(!b) return;
+  const pad = 56;
+  const vw = viewport.clientWidth - 80 - 290, vh = viewport.clientHeight - 46 - 24;
+  B.k = Math.min(vw / b.w, vh / b.h, 1.6);
+  B.k = Math.max(0.05, B.k);
+  B.vx = 80 + (vw - b.w * B.k) / 2 - b.x0 * B.k;
+  B.vy = 46 + (vh - b.h * B.k) / 2 - b.y0 * B.k;
+  applyView();
+}
+
+// ==================== 面板 ====================
+function refreshPanels(){
+  renderLayerBar();
+  refreshList();
+  syncProps();
+  updateAlignButtons();
+}
+
+// ==================== 右栏可折叠分区 ====================
+const FOLD_KEY = "pic.board.fold";
+function initFolds(){
+  let st = {};
+  try{ st = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}"); }catch(e){ st = {}; }
+  document.querySelectorAll("#side .sec.fold").forEach(sec => {
+    const k = sec.dataset.fold;
+    const open = !!st[k];                       // 默认折叠
+    sec.classList.toggle("open", open);
+    sec.querySelector(".car").textContent = open ? "▾" : "▸";
+    sec.querySelector("h3.fh").onclick = () => {
+      const now = !sec.classList.contains("open");
+      sec.classList.toggle("open", now);
+      sec.querySelector(".car").textContent = now ? "▾" : "▸";
+      st[k] = now;
+      try{ localStorage.setItem(FOLD_KEY, JSON.stringify(st)); }catch(e){}
+    };
+  });
+}
+
+/** 图元用到的图层号若不在图层表里，自动补一条（导入/改层级后不留"孤儿图层"）。 */
+function ensureLayers(doc){
+  if(!doc) return;
+  doc.layers = doc.layers || [];
+  const have = new Set(doc.layers.map(l => l.id));
+  const used = new Set();
+  const walk = (arr) => arr.forEach(s => {
+    if(typeof s.layer === "number") used.add(s.layer);
+    if(s.children) walk(s.children);
+  });
+  walk(doc.shapes || []);
+  Array.from(used).sort((a, b) => a - b).forEach(id => {
+    if(!have.has(id)){
+      doc.layers.push({id, name:"图层 " + (id + 1), visible:true, locked:false});
+      have.add(id);
+    }
+  });
+  if(!have.has(doc.curLayer)) doc.curLayer = doc.layers.length ? doc.layers[0].id : 0;
+  doc.layers.sort((a, b) => a.id - b.id);
+}
+
+function renderLayerBar(){
+  const host = el("layerBar");
+  const doc = actDoc();
+  if(!doc){ host.innerHTML = '<div class="empty">没有页面</div>'; return; }
+  ensureLayers(doc);
+  host.innerHTML = "";
+  doc.layers.forEach(L => {
+    const d = document.createElement("div");
+    d.className = "layer" + (L.id === doc.curLayer ? " cur" : "");
+    d.innerHTML = `<span class="eye">${L.visible ? "👁" : "—"}</span><span class="nm">${esc(L.name)}</span>`;
+    d.onclick = () => { doc.curLayer = L.id; renderLayerBar(); };
+    d.querySelector(".eye").onclick = (e) => {
+      e.stopPropagation();
+      L.visible = !L.visible;
+      renderLayerBar(); renderAll();
+    };
+    host.appendChild(d);
+  });
+  const add = document.createElement("button");
+  add.className = "btn";
+  add.style.cssText = "padding:3px 0;font-size:11px;margin-top:3px";
+  add.textContent = "＋ 图层";
+  add.onclick = () => {
+    const id = Math.max(0, ...doc.layers.map(l => l.id)) + 1;
+    doc.layers.push({id, name:"图层 " + (id+1), visible:true, locked:false});
+    doc.curLayer = id;
+    renderLayerBar();
+  };
+  host.appendChild(add);
+}
+
+function refreshList(){
+  const host = el("shapeList");
+  const doc = actDoc();
+  if(!doc || !doc.shapes.length){
+    host.innerHTML = '<div class="empty">' + (doc ? "还没有图元" : "没有页面") + '</div>';
+    return;
+  }
+  host.innerHTML = "";
+  const order = doc.shapes.map((s, i) => ({s, i}));
+  order.sort((a, b) => (b.s.layer||0) - (a.s.layer||0) || b.i - a.i);
+  order.forEach(({s, i}) => {
+    const ref = {d:B.act, i};
+    const d = document.createElement("div");
+    const label = s.nm || s.text || s.caption || s.tag || "";
+    d.className = "li" + (isSelected(ref) ? " sel" : "");
+    d.innerHTML = `<span class="d">${i+1}</span><span class="t">${esc(s.kind)}` +
+      (label ? " · " + esc(label) : "") +
+      (NO_PREVIEW.has(s.kind) ? ' <span title="渲染器不绘制此类型">⚠</span>' : "") + "</span>";
+    d.onclick = (ev) => {
+      if(ev.ctrlKey || ev.shiftKey){
+        const k = B.sel.findIndex(r => r.d === ref.d && r.i === ref.i);
+        if(k >= 0) B.sel.splice(k, 1); else B.sel.push(ref);
+      }else{
+        B.sel = [ref];
+      }
+      renderAll(); refreshPanels();
+    };
+    host.appendChild(d);
+  });
+}
+
+function syncProps(){
+  const body = el("propBody");
+  if(B.sel.length > 1){
+    renderMultiProps();
+    return;
+  }
+  const ref = B.sel[0];
+  const s = ref && shapeOf(ref);
+  if(!s){ renderPageProps(body); return; }
+  const b = bboxLocal(s);
+  const hasText = TEXTY.has(s.kind), hasTag = TAGGED.has(s.kind), hasPts = !!s.points;
+
+  body.innerHTML = "";
+  const row = (label, html, onInput) => {
+    const d = document.createElement("div");
+    d.className = "row";
+    d.innerHTML = `<label>${label}</label>${html}`;
+    body.appendChild(d);
+    const inp = d.querySelector("input,select");
+    if(inp && onInput) inp.addEventListener("input", onInput);
+    return inp;
+  };
+  const apply = () => { const doc = docOf(ref); doc.dirty = true; renderAll(); };
+
+  row("名称", `<input type="text" value="${esc(s.nm || "")}" placeholder="自动编号（text1…）" title="新建时按本页同类型顺序自动编号，可改">`, e => {
+    s.nm = e.target.value.trim();
+    refreshList(); apply();
+  });
+
+  row("X", `<input type="number" value="${Math.round(b.x1)}">`, e => {
+    const doc = docOf(ref), bb = bboxLocal(s);
+    moveShape(s, JSON.parse(JSON.stringify(s)), (+e.target.value) - bb.x1, 0);
+    syncAttachments(doc); apply();
+  });
+  row("Y", `<input type="number" value="${Math.round(b.y1)}">`, e => {
+    const doc = docOf(ref), bb = bboxLocal(s);
+    moveShape(s, JSON.parse(JSON.stringify(s)), 0, (+e.target.value) - bb.y1);
+    syncAttachments(doc); apply();
+  });
+  row("宽", `<input type="number" value="${Math.round(b.x2-b.x1)}">`, e => {
+    const w = Math.max(1, +e.target.value);
+    resizeTo(s, b.x1, b.y1, b.x1 + w, b.y2);
+    if(!s.points && !POS_ONLY.has(s.kind) && s.kind !== "RefTemplate") s.geom = {x1:b.x1, y1:b.y1, x2:b.x1+w, y2:b.y2};
+    syncAttachments(docOf(ref)); apply();
+  });
+  row("高", `<input type="number" value="${Math.round(b.y2-b.y1)}">`, e => {
+    const h = Math.max(1, +e.target.value);
+    resizeTo(s, b.x1, b.y1, b.x2, b.y1 + h);
+    if(!s.points && !POS_ONLY.has(s.kind) && s.kind !== "RefTemplate") s.geom = {x1:b.x1, y1:b.y1, x2:b.x2, y2:b.y1+h};
+    syncAttachments(docOf(ref)); apply();
+  });
+
+  ["fill","back","fore","edge"].forEach(key => {
+    if(s.style[key] === undefined && key !== "fill") return;
+    const v = s.style[key] || "#ffffff";
+    row(key, `<input type="color" value="${v}">`, e => { s.style[key] = e.target.value; apply(); });
+  });
+  if(s.style.width !== undefined || CONNECTORS.has(s.kind)){
+    row("线宽", `<input type="number" min="1" max="40" value="${s.style.width || 1}">`,
+      e => { s.style.width = Math.max(1, +e.target.value); apply(); });
+  }
+  if(!TEXTY.has(s.kind) && !POS_ONLY.has(s.kind) && s.kind !== "RefTemplate"){
+    row("线型", `<select>${DASH_LABEL.map((n, i) =>
+      `<option value="${i}"${(s.style.dash || 0) === i ? " selected" : ""}>${n}</option>`).join("")}</select>`,
+      e => { s.style.dash = +e.target.value; apply(); });
+  }
+  if(FILLABLE.has(s.kind)){
+    row("填充", `<select>${FILL_MODES.map(([v, n]) =>
+      `<option value="${v}"${fillModeOf(s.style) === v ? " selected" : ""}>${n}</option>`).join("")}</select>`,
+      e => { setFillMode(s.style, e.target.value); apply(); syncProps(); });
+    if(s.style.hatch !== undefined && s.style.hatch >= 0){
+      row("网纹间距", `<input type="number" min="2" max="80" value="${s.style.step || 8}">`,
+        e => { s.style.step = Math.max(2, +e.target.value); apply(); });
+    }
+    row("透明度", `<input type="number" min="0" max="1" step="0.1" value="${s.style.alpha === undefined ? 1 : s.style.alpha}">`,
+      e => {
+        const v = Math.min(1, Math.max(0, +e.target.value || 0));
+        if(v >= 1) delete s.style.alpha; else s.style.alpha = v;
+        apply();
+      });
+  }
+  if(s.kind === "RoundRect"){
+    row("圆角", `<input type="number" min="0" max="200" value="${s.radius || 0}">`,
+      e => { s.radius = Math.max(0, +e.target.value); apply(); });
+  }
+  if(s.kind === "Chord" || s.kind === "Pie" || s.kind === "SCArc"){
+    row("起角", `<input type="number" min="-360" max="360" value="${s.a0 === undefined ? 0 : s.a0}">`,
+      e => { s.a0 = +e.target.value || 0; apply(); });
+    row("止角", `<input type="number" min="-360" max="720" value="${s.a1 === undefined ? 180 : s.a1}">`,
+      e => { s.a1 = +e.target.value || 0; apply(); });
+  }
+  if(s.kind === "Table"){
+    row("行数", `<input type="number" min="1" max="42" value="${s.rows || 4}">`,
+      e => { s.rows = Math.max(1, +e.target.value); apply(); });
+    row("列数", `<input type="number" min="1" max="42" value="${s.cols || 3}">`,
+      e => { s.cols = Math.max(1, +e.target.value); apply(); });
+  }
+  if(isConnector(s)){
+    const last = (s.points || []).length - 1;
+    const desc = [0, last].map(i => {
+      const a = (s.attach || [])[i];
+      const t = a && findByUid(docOf(ref), a.ref);
+      return (i === 0 ? "起" : "终") + (t ? "→" + (t.text || t.caption || t.kind) : "·自由");
+    }).join("　");
+    const d = document.createElement("div");
+    d.className = "row";
+    d.innerHTML = `<label>吸附</label><span style="flex:1;font-size:11px;color:#8a9099">${esc(desc)}</span>`;
+    const btn = document.createElement("button");
+    btn.className = "btn"; btn.style.padding = "3px 8px"; btn.textContent = "解除";
+    btn.onclick = () => { s.attach = null; apply(); syncProps(); };
+    d.appendChild(btn);
+    body.appendChild(d);
+  }
+  if(s.kind === "RefTemplate"){
+    const opts = (TPL_CACHE || []).map(t =>
+      `<option value="${esc(t.path)}"${s.template === t.path ? " selected" : ""}>${esc(t.path)}</option>`).join("");
+    row("模板", `<select>${opts || '<option value="">（加载中…）</option>'}</select>`,
+      e => { s.template = e.target.value; s.bind = {}; refreshList(); apply(); syncProps(); });
+    const tpl = (TPL_CACHE || []).find(t => t.path === s.template);
+    if(tpl && tpl.slots && Object.keys(tpl.slots).length){
+      Object.keys(tpl.slots).forEach(kk => {
+        row(kk, `<input type="text" value="${esc((s.bind||{})[kk] || "")}" placeholder="${esc((tpl.slots[kk]||[""])[0] || "")}">`,
+          e => { s.bind = s.bind || {}; const v = e.target.value.trim(); if(v) s.bind[kk] = v; else delete s.bind[kk]; apply(); });
+      });
+    }
+    row("缩放", `<input type="number" step="0.1" min="0.1" max="4" value="${s.scale || 1}">`,
+      e => { s.scale = +e.target.value || 1; apply(); });
+  }
+  if(s.kind === "Group"){
+    const d = document.createElement("div");
+    d.className = "empty";
+    d.textContent = `编组，含 ${(s.children || []).length} 个子图元`;
+    body.appendChild(d);
+  }
+  // 图层：给图元选一个不存在的编号时自动补建图层
+  {
+    const doc = docOf(ref);
+    ensureLayers(doc);
+    const cur = (s.layer === undefined ? 0 : s.layer);
+    row("图层", `<select>${doc.layers.map(L =>
+        `<option value="${L.id}"${cur === L.id ? " selected" : ""}>${esc(L.name)}</option>`).join("")}</select>`,
+      e => {
+        s.layer = +e.target.value;
+        ensureLayers(doc);
+        refreshList(); renderLayerBar(); apply();
+      });
+  }
+  if(hasText){
+    row("文本", `<input type="text" value="${esc(s.text || s.caption || "")}">`, e => {
+      if(s.kind === "Text" || s.kind === "DataLink") s.text = e.target.value;
+      else s.caption = e.target.value;
+      refreshList(); apply();
+    });
+  }
+  if(s.kind === "Text"){
+    row("字号", `<input type="number" min="6" max="200" value="${s.size || 16}">`,
+      e => { s.size = Math.max(6, +e.target.value); apply(); });
+  }
+  if(hasTag){
+    row("位号", `<input type="text" value="${esc(s.tag || "")}">`,
+      e => { s.tag = e.target.value; refreshList(); apply(); });
+  }
+  if(hasPts){
+    row("顶点", `<input type="text" value="${esc(s.points.map(p => p.join(",")).join(" "))}">`, e => {
+      try{
+        s.points = e.target.value.trim().split(/\s+/).map(t => t.split(",").map(Number));
+        s.attach = null;
+        refreshList(); apply(); syncProps();
+      }catch(_){}
+    });
+  }
+}
+
+// ==================== 多选批量属性 ====================
+const FILLABLE = new Set(["Rect","RoundRect","Ellipse","Polygon","Chord","SCArc","Panel","Table","Button","Group"]);
+
+function multiShapes(){
+  if(!B.sel.length) return {doc:null, shapes:[], d:-1};
+  const d = B.sel[0].d;
+  const doc = B.docs[d];
+  const shapes = B.sel.filter(r => r.d === d).map(r => doc && doc.shapes[r.i]).filter(Boolean);
+  return {doc, shapes, d};
+}
+
+function renderMultiProps(){
+  const body = el("propBody");
+  const {doc, shapes} = multiShapes();
+  if(!shapes.length){ body.innerHTML = '<div class="empty">选中一个图元</div>'; return; }
+  const kinds = [...new Set(shapes.map(s => s.kind))];
+  const sameKind = kinds.length === 1;
+  const other = B.sel.length - shapes.length;
+
+  body.innerHTML = "";
+  const tip = document.createElement("div");
+  tip.className = "empty";
+  tip.style.cssText = "padding:2px 0 10px;line-height:1.6";
+  tip.innerHTML = `已选中 <b>${shapes.length}</b> 个` +
+    (sameKind ? ` <span style="color:#5b6470">${esc(kinds[0])}</span>` : `（${kinds.length} 种类型）`) +
+    (other > 0 ? `<br><span style="color:#b8791a">另有 ${other} 个在别的页面，不参与批量编辑</span>` : "") +
+    `<br><span style="color:#98a0aa">下面的改动会应用到全部选中项</span>`;
+  body.appendChild(tip);
+
+  const apply = () => { if(doc) doc.dirty = true; renderAll(); refreshList(); };
+  const row = (label, html, onInput) => {
+    const d = document.createElement("div");
+    d.className = "row";
+    d.innerHTML = `<label>${label}</label>${html}`;
+    body.appendChild(d);
+    const inp = d.querySelector("input,select");
+    if(inp && onInput) inp.addEventListener("input", onInput);
+    return inp;
+  };
+  // 全部相同返回该值，否则 undefined
+  const common = (get) => {
+    const vs = shapes.map(get);
+    return vs.every(v => v === vs[0]) ? vs[0] : undefined;
+  };
+
+  // 1) 颜色：只改"本来就有这个键"的图元（fill 例外，封闭类都能设）
+  ["fill","back","fore","edge"].forEach(key => {
+    let pool = shapes.filter(s => s.style && s.style[key] !== undefined);
+    if(!pool.length && key === "fill") pool = shapes.filter(s => FILLABLE.has(s.kind));
+    if(!pool.length) return;
+    const v = common(s => (s.style || {})[key]);
+    const val = (v === undefined || v === null || !/^#[0-9a-f]{6}$/i.test(v)) ? "#ffffff" : v;
+    row(key, `<input type="color" value="${val}">` + (v === undefined ? '<span class="mix">多个</span>' : ""),
+      e => { pool.forEach(s => { s.style = s.style || {}; s.style[key] = e.target.value; }); apply(); });
+  });
+
+  // 2) 线宽
+  const widePool = shapes.filter(s => (s.style && s.style.width !== undefined) || CONNECTORS.has(s.kind));
+  if(widePool.length){
+    const v = common(s => (s.style || {}).width);
+    row("线宽", `<input type="number" min="1" max="40" value="${v || 1}" placeholder="${v === undefined ? '多个' : ''}">` +
+      (v === undefined ? '<span class="mix">多个</span>' : ""),
+      e => { const wv = Math.max(1, +e.target.value); widePool.forEach(s => { s.style = s.style || {}; s.style.width = wv; }); apply(); });
+  }
+
+  // 3) 线型（有描边的图元都能改）
+  const dashPool = shapes.filter(s => !TEXTY.has(s.kind) && s.kind !== "RefTemplate");
+  if(dashPool.length){
+    const v = common(s => (s.style || {}).dash || 0);
+    row("线型", `<select>${v === undefined ? '<option value="">多个</option>' : ""}${DASH_LABEL.map((n, i) =>
+      `<option value="${i}"${v === i ? " selected" : ""}>${n}</option>`).join("")}</select>`,
+      e => { const dv = +e.target.value; dashPool.forEach(s => { s.style = s.style || {}; s.style.dash = dv; }); apply(); });
+  }
+
+  // 4) 填充方式（网纹 / 渐变 / 无填充）
+  const fillPool = shapes.filter(s => FILLABLE.has(s.kind));
+  if(fillPool.length){
+    const v = common(s => fillModeOf(s.style || {}));
+    row("填充", `<select>${v === undefined ? '<option value="">多个</option>' : ""}${FILL_MODES.map(([val, n]) =>
+      `<option value="${val}"${v === val ? " selected" : ""}>${n}</option>`).join("")}</select>`,
+      e => { const mv = e.target.value; fillPool.forEach(s => { s.style = s.style || {}; setFillMode(s.style, mv); }); apply(); });
+    const sv = common(s => (s.style || {}).step || 8);
+    row("网纹间距", `<input type="number" min="2" max="80" value="${sv || 8}">` + (sv === undefined ? '<span class="mix">多个</span>' : ""),
+      e => { const n = Math.max(2, +e.target.value); fillPool.forEach(s => { s.style = s.style || {}; s.style.step = n; }); apply(); });
+    const av = common(s => (s.style || {}).alpha === undefined ? 1 : s.style.alpha);
+    row("透明度", `<input type="number" min="0" max="1" step="0.1" value="${av === undefined ? 1 : av}">` + (av === undefined ? '<span class="mix">多个</span>' : ""),
+      e => {
+        const n = Math.min(1, Math.max(0, +e.target.value || 0));
+        fillPool.forEach(s => { s.style = s.style || {}; if(n >= 1) delete s.style.alpha; else s.style.alpha = n; });
+        apply();
+      });
+  }
+
+  // 5) 同类型专属
+  if(sameKind && kinds[0] === "RoundRect"){
+    const v = common(s => s.radius || 0);
+    row("圆角", `<input type="number" min="0" max="200" value="${v || 0}">`,
+      e => { const rv = Math.max(0, +e.target.value); shapes.forEach(s => s.radius = rv); apply(); });
+  }
+  if(sameKind && kinds[0] === "Table"){
+    const vr = common(s => s.rows || 4), vc = common(s => s.cols || 3);
+    row("行数", `<input type="number" min="1" max="42" value="${vr || 4}">`,
+      e => { const n = Math.max(1, +e.target.value); shapes.forEach(s => s.rows = n); apply(); });
+    row("列数", `<input type="number" min="1" max="42" value="${vc || 3}">`,
+      e => { const n = Math.max(1, +e.target.value); shapes.forEach(s => s.cols = n); apply(); });
+  }
+  if(sameKind && kinds[0] === "Text"){
+    const v = common(s => s.size || 16);
+    row("字号", `<input type="number" min="6" max="200" value="${v || 16}">`,
+      e => { const n = Math.max(6, +e.target.value); shapes.forEach(s => s.size = n); apply(); });
+  }
+
+  // 4) 文本：只有全部同文时才显示（避免一句话批量覆盖不同文字）
+  if(shapes.every(s => TEXTY.has(s.kind))){
+    const v = common(s => (s.text !== undefined ? s.text : s.caption));
+    if(v !== undefined){
+      row("文本", `<input type="text" value="${esc(v || "")}">`, e => {
+        shapes.forEach(s => {
+          if(s.kind === "Text" || s.kind === "DataLink") s.text = e.target.value;
+          else s.caption = e.target.value;
+        });
+        refreshList(); apply();
+      });
+    }
+  }
+  // 5) 位号：全部同位号才可批量改
+  if(shapes.every(s => TAGGED.has(s.kind))){
+    const v = common(s => s.tag);
+    if(v !== undefined){
+      row("位号", `<input type="text" value="${esc(v || "")}">`, e => {
+        shapes.forEach(s => s.tag = e.target.value);
+        refreshList(); apply();
+      });
+    }
+  }
+
+  // 6) 图层
+  if(doc){
+    ensureLayers(doc);
+  }
+  if(doc && doc.layers.length > 1){
+    const v = common(s => s.layer || 0);
+    row("图层", `<select>${doc.layers.map(L =>
+        `<option value="${L.id}"${(v === L.id) ? " selected" : ""}>${esc(L.name)}</option>`).join("")}</select>`,
+      e => { const lv = +e.target.value; shapes.forEach(s => s.layer = lv); refreshList(); apply(); });
+  }
+}
+
+// ==================== 对齐 ====================
+function alignRefs(){
+  if(B.sel.length < 2){ toast("先按 Ctrl 点选至少 2 个图元", true); return null; }
+  const d = B.sel[0].d;
+  if(B.sel.some(r => r.d !== d)){ toast("对齐只支持同一页面内的图元", true); return null; }
+  return {doc:B.docs[d], refs:B.sel.slice(), d};
+}
+function applyAlign(kind){
+  const A = alignRefs();
+  if(!A) return;
+  const {doc, refs} = A;
+  const items = refs.map(r => ({s:doc.shapes[r.i], b:bboxLocal(doc.shapes[r.i])}))
+                    .filter(x => x.s);
+  if(items.length < 2) return;
+
+  const minX = Math.min(...items.map(x => x.b.x1));
+  const maxX = Math.max(...items.map(x => x.b.x2));
+  const minY = Math.min(...items.map(x => x.b.y1));
+  const maxY = Math.max(...items.map(x => x.b.y2));
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+
+  const shift = (it, dx, dy) => {
+    moveShape(it.s, JSON.parse(JSON.stringify(it.s)), Math.round(dx), Math.round(dy));
+  };
+
+  if(kind === "left")    items.forEach(it => shift(it, minX - it.b.x1, 0));
+  if(kind === "right")   items.forEach(it => shift(it, maxX - it.b.x2, 0));
+  if(kind === "hcenter") items.forEach(it => shift(it, cx - (it.b.x1+it.b.x2)/2, 0));
+  if(kind === "top")     items.forEach(it => shift(it, 0, minY - it.b.y1));
+  if(kind === "bottom")  items.forEach(it => shift(it, 0, maxY - it.b.y2));
+  if(kind === "vcenter") items.forEach(it => shift(it, 0, cy - (it.b.y1+it.b.y2)/2));
+
+  if(kind === "samew" || kind === "sameh"){
+    const ref = items[0];
+    const w0 = ref.b.x2 - ref.b.x1, h0 = ref.b.y2 - ref.b.y1;
+    items.forEach(it => {
+      if(it === ref) return;
+      const w = it.b.x2 - it.b.x1, h = it.b.y2 - it.b.y1;
+      const nw = kind === "samew" ? w0 : w;
+      const nh = kind === "sameh" ? h0 : h;
+      resizeTo(it.s, it.b.x1, it.b.y1, it.b.x1 + nw, it.b.y1 + nh);
+      if(!it.s.points && !POS_ONLY.has(it.s.kind) && it.s.kind !== "RefTemplate"){
+        it.s.geom = {x1:it.b.x1, y1:it.b.y1, x2:it.b.x1 + nw, y2:it.b.y1 + nh};
+      }
+    });
+  }
+
+  if(kind === "hdist" || kind === "vdist"){
+    if(items.length < 3){ toast("等距分布至少要 3 个图元", true); return; }
+    const horiz = (kind === "hdist");
+    items.sort((a, b) => horiz ? a.b.x1 - b.b.x1 : a.b.y1 - b.b.y1);
+    const total = horiz ? (items[items.length-1].b.x2 - items[0].b.x1)
+                        : (items[items.length-1].b.y2 - items[0].b.y1);
+    const sumSize = items.reduce((acc, it) => acc + (horiz ? it.b.x2-it.b.x1 : it.b.y2-it.b.y1), 0);
+    const gap = (total - sumSize) / (items.length - 1);
+    let cursor = horiz ? items[0].b.x1 : items[0].b.y1;
+    items.forEach(it => {
+      if(horiz){
+        shift(it, cursor - it.b.x1, 0);
+        cursor += (it.b.x2 - it.b.x1) + gap;
+      }else{
+        shift(it, 0, cursor - it.b.y1);
+        cursor += (it.b.y2 - it.b.y1) + gap;
+      }
+    });
+  }
+
+  doc.dirty = true;
+  B.sel.forEach(r => syncAttachments(doc));
+  renderAll(); refreshPanels();
+  toast("已" + ({left:"左对齐",right:"右对齐",hcenter:"水平居中",top:"顶对齐",bottom:"底对齐",
+    vcenter:"垂直居中",samew:"等宽",sameh:"等高",hdist:"水平等距",vdist:"竖直等距"}[kind]));
+}
+function updateAlignButtons(){
+  const ok = B.sel.length >= 2 && B.sel.every(r => r.d === B.sel[0].d);
+  document.querySelectorAll("[data-al]").forEach(btn => {
+    const need3 = btn.dataset.al === "hdist" || btn.dataset.al === "vdist";
+    btn.disabled = !(ok && (!need3 || B.sel.length >= 3));
+  });
+}
+document.querySelectorAll("[data-al]").forEach(b => {
+  b.onclick = () => applyAlign(b.dataset.al);
+});
+
+// ==================== 组合 / 取消组合 ====================
+function doGroup(){
+  const A = alignRefs();
+  if(!A) return;
+  const {doc} = A;
+  const idxs = B.sel.map(r => r.i).sort((a, b) => a - b);
+  const kids = idxs.map(i => doc.shapes[i]);
+  const boxes = kids.map(bboxLocal);
+  const g = {kind:"Group", geom:{
+      x1:Math.min(...boxes.map(b => b.x1)), y1:Math.min(...boxes.map(b => b.y1)),
+      x2:Math.max(...boxes.map(b => b.x2)), y2:Math.max(...boxes.map(b => b.y2))},
+    points:null, style:{}, children:kids, layer:doc.curLayer,
+    uid:"u" + (B.uidSeq = B.uidSeq + 1)};
+  doc.shapes = doc.shapes.filter((_, i) => !idxs.includes(i));
+  doc.shapes.push(g);
+  B.sel = [{d:B.act, i:doc.shapes.length-1}];
+  doc.dirty = true;
+  renderAll(); refreshPanels();
+  toast(`已组合 ${kids.length} 个图元`);
+}
+/** 图层内上移/下移一层（与相邻图元交换次序）。dir=+1 上层，-1 下层。 */
+function shiftZ(ref, dir){
+  const doc = docOf(ref);
+  const s = shapeOf(ref);
+  if(!doc || !s) return;
+  const i = ref.i, j = i + dir;
+  if(j < 0 || j >= doc.shapes.length){ toast(dir > 0 ? "已经在最上层" : "已经在最下层"); return; }
+  doc.shapes[i] = doc.shapes[j];
+  doc.shapes[j] = s;
+  B.sel = [{d:ref.d, i:j}];
+  doc.dirty = true;
+  renderAll(); refreshPanels();
+}
+
+function doUngroup(){
+  const ref = B.sel[0];
+  const doc = ref && docOf(ref);
+  const s = ref && shapeOf(ref);
+  if(!doc || !s || s.kind !== "Group" || !s.children){ toast("选中的不是组合", true); return; }
+  const kids = s.children;
+  doc.shapes.splice(ref.i, 1);
+  kids.forEach(k => doc.shapes.push(k));
+  B.sel = [];
+  doc.dirty = true;
+  renderAll(); refreshPanels();
+  toast(`已取消组合，还原 ${kids.length} 个图元`);
+}
+// 组合走右键菜单（框选/Ctrl 多选后右键），右栏不再放编组按钮
+
+// ==================== 右键菜单 ====================
+const ctxMenu = el("ctxMenu");
+function hideCtx(){ ctxMenu.style.display = "none"; }
+function showCtx(cx, cy, items){
+  ctxMenu.innerHTML = "";
+  items.forEach(it => {
+    if(it === "-"){
+      const d = document.createElement("div");
+      d.className = "sep";
+      ctxMenu.appendChild(d);
+      return;
+    }
+    const d = document.createElement("div");
+    d.className = "mi" + (it.dis ? " dis" : "");
+    d.textContent = it.label;
+    d.addEventListener("mousedown", e => e.stopPropagation());
+    d.addEventListener("click", e => { e.stopPropagation(); hideCtx(); it.fn(); });
+    ctxMenu.appendChild(d);
+  });
+  ctxMenu.style.display = "block";
+  const r = ctxMenu.getBoundingClientRect();
+  ctxMenu.style.left = Math.max(4, Math.min(cx, innerWidth - r.width - 6)) + "px";
+  ctxMenu.style.top = Math.max(4, Math.min(cy, innerHeight - r.height - 6)) + "px";
+}
+board.addEventListener("contextmenu", (ev) => {
+  ev.preventDefault();
+  // 逐点绘制中：右键＝收尾（VF 的习惯）
+  if(B.pen){ finishPen(true); return; }
+  const w = toWorld(ev.clientX, ev.clientY);
+  const ref = hitTest(w.x, w.y);
+  if(ref){
+    if(!isSelected(ref)){ B.sel = [ref]; B.act = ref.d; }
+    const doc = B.docs[ref.d], s = doc.shapes[ref.i];
+    renderAll(); refreshPanels();
+    showCtx(ev.clientX, ev.clientY, [
+      {label:"复制一个（偏移 24px）", fn:() => {
+        const copy = JSON.parse(JSON.stringify(s));
+        if(copy.points) copy.points = copy.points.map(p => [p[0]+24, p[1]+24]);
+        else if(copy.geom && "x1" in copy.geom){ copy.geom.x1+=24; copy.geom.y1+=24; copy.geom.x2+=24; copy.geom.y2+=24; }
+        else if(copy.geom){ copy.geom.x = (copy.geom.x||0)+24; copy.geom.y = (copy.geom.y||0)+24; }
+        copy.uid = "u" + (B.uidSeq = B.uidSeq + 1);
+        copy.attach = null;
+        reNumberShapes(doc, [copy]);
+        doc.shapes.push(copy);
+        B.sel = [{d:ref.d, i:doc.shapes.length-1}];
+        doc.dirty = true;
+        renderAll(); refreshPanels();
+      }},
+      {label:"删除", fn:() => {
+        B.sel.slice().sort((a,b) => b.i - a.i).forEach(r => {
+          const d2 = B.docs[r.d];
+          if(d2 && d2.shapes[r.i]){ d2.shapes.splice(r.i, 1); d2.dirty = true; }
+        });
+        B.sel = []; renderAll(); refreshPanels();
+      }},
+      "-",
+      {label:"解除吸附", dis:!(isConnector(s) && s.attach && (s.attach[0] || s.attach[1])),
+       fn:() => { s.attach = [null, null]; doc.dirty = true; renderAll(); }},
+      {label:"组合", dis:B.sel.length < 2, fn:doGroup},
+      {label:"取消组合", dis:s.kind !== "Group", fn:doUngroup},
+      "-",
+      {label:"置于最上层", fn:() => { doc.shapes.splice(ref.i,1); doc.shapes.push(s); B.sel=[{d:ref.d,i:doc.shapes.length-1}]; doc.dirty=true; renderAll(); refreshPanels(); }},
+      {label:"置于上层", fn:() => shiftZ(ref, 1)},
+      {label:"置于下层", fn:() => shiftZ(ref, -1)},
+      {label:"置于最下层", fn:() => { doc.shapes.splice(ref.i,1); doc.shapes.unshift(s); B.sel=[{d:ref.d,i:0}]; doc.dirty=true; renderAll(); refreshPanels(); }},
+    ]);
+    return;
+  }
+  const hi = hitDoc(w.x, w.y);
+  if(hi >= 0){
+    B.act = hi;
+    const doc = B.docs[hi];
+    renderAll(); refreshPanels();
+    const items = [];
+    // 多选后右键（哪怕落在空白处）也能直接组合
+    if(B.sel.length >= 2){
+      items.push({label:`组合选中的 ${B.sel.length} 个图元`, fn:doGroup}, "-");
+    }
+    items.push(
+      {label:"适应窗口", fn:fitAll},
+      {label:"刷新预览", fn:() => { delete B.preview[doc.name]; renderAll(); }},
+      "-",
+      {label:"移出画布", fn:() => removeDoc(hi)},
+    );
+    showCtx(ev.clientX, ev.clientY, items);
+    return;
+  }
+  const items = [];
+  if(B.sel.length >= 2) items.push({label:`组合选中的 ${B.sel.length} 个图元`, fn:doGroup}, "-");
+  items.push({label:"新建 PIC", fn:() => el("btnNew").onclick()}, {label:"适应窗口", fn:fitAll});
+  showCtx(ev.clientX, ev.clientY, items);
+});
+document.addEventListener("mousedown", ev => { if(!ctxMenu.contains(ev.target)) hideCtx(); }, true);
+window.addEventListener("resize", hideCtx);
+window.addEventListener("keydown", ev => { if(ev.key === "Escape") hideCtx(); });
+
+// ==================== 左侧工具 ====================
+//: 四个基础图元固定在左栏；其余类型在「全部图元」里右键「添加到常用」后追加进来，
+//: 存在 localStorage，下次打开还在。
+const QUICK_BASE = ["select", "Rect", "Ellipse", "Line", "Text"];
+const QUICK_KEY = "pic.board.quick";
+let QUICK_EXTRA = (() => {
+  try{
+    const v = JSON.parse(localStorage.getItem(QUICK_KEY) || "[]");
+    return Array.isArray(v) ? v.filter(k => typeof k === "string" && k !== "select") : [];
+  }catch(e){ return []; }
+})();
+function QUICK(){ return QUICK_BASE.concat(QUICK_EXTRA.filter(k => QUICK_BASE.indexOf(k) < 0)); }
+function saveQuick(){
+  try{ localStorage.setItem(QUICK_KEY, JSON.stringify(QUICK_EXTRA)); }catch(e){}
+}
+function addQuick(kind){
+  if(QUICK().indexOf(kind) >= 0) return false;
+  QUICK_EXTRA.push(kind); saveQuick(); buildTools(); setTool(kind);
+  toast("已把「" + (BY_ID[kind] ? BY_ID[kind].n : kind) + "」加到左栏");
+  return true;
+}
+function removeQuick(kind){
+  const i = QUICK_EXTRA.indexOf(kind);
+  if(i < 0) return false;
+  QUICK_EXTRA.splice(i, 1); saveQuick(); buildTools();
+  toast("已从常用移除");
+  return true;
+}
+
+function buildTools(){
+  const host = el("tools");
+  host.innerHTML = "";
+  const add = (id, ico, name, extra) => {
+    const b = document.createElement("button");
+    b.className = "tool" + (id === B.tool ? " active" : "");
+    b.dataset.tool = id;
+    b.innerHTML = `<span class="ico">${ico}</span>${name}` + (extra ? `<span class="kbd">${extra}</span>` : "");
+    b.onclick = () => setTool(id);
+    if(id !== "select" && QUICK_BASE.indexOf(id) < 0){
+      // 后加进常用栏的，右键可以撤掉
+      b.title = "右键：从常用移除";
+      b.oncontextmenu = (ev) => {
+        ev.preventDefault();
+        showCtx(ev.clientX, ev.clientY, [
+          {label:"从常用移除", fn:() => removeQuick(id)},
+        ]);
+      };
+    }
+    host.appendChild(b);
+  };
+  add("select", "↖", "选择");
+  const sep = document.createElement("div");
+  sep.className = "sep";
+  host.appendChild(sep);
+  QUICK().slice(1).forEach(id => {
+    const it = BY_ID[id];
+    if(it) add(id, it.i, it.n);
+  });
+  const sep2 = document.createElement("div");
+  sep2.className = "sep";
+  host.appendChild(sep2);
+  // 从「全部图元」里选的类型不在左栏，这里显示当前工具并允许一键取消
+  const cur = document.createElement("div");
+  cur.id = "curTool";
+  cur.style.cssText = "display:none;font-size:11px;color:#1c4ea6;background:#e8f0fe;" +
+    "border-radius:6px;padding:5px 6px;margin:0 0 6px;text-align:center;cursor:pointer;line-height:1.4";
+  cur.onclick = () => setTool("select");
+  host.appendChild(cur);
+  const more = document.createElement("button");
+  more.className = "tool";
+  more.style.background = "#f6f7f9";
+  more.innerHTML = '<span class="ico">⋯</span>全部图元';
+  more.onclick = () => openPicker();
+  host.appendChild(more);
+
+  const tplBtn = document.createElement("button");
+  tplBtn.className = "tool";
+  tplBtn.id = "btnTpl";
+  tplBtn.style.background = "#f6f7f9";
+  tplBtn.title = "用户模板库（VisualField UserTemplate）";
+  tplBtn.innerHTML = '<span class="ico">▤</span>用户模板';
+  tplBtn.onclick = () => openTplPanel();
+  host.appendChild(tplBtn);
+}
+function setTool(id){
+  B.tool = id;
+  document.querySelectorAll(".tool").forEach(b => b.classList.toggle("active", b.dataset.tool === id));
+  viewport.style.cursor = id === "select" ? "default" : "crosshair";
+  const c = el("curTool");
+  if(c){
+    if(id !== "select" && QUICK().indexOf(id) < 0){
+      const it = BY_ID[id];
+      c.style.display = "block";
+      c.textContent = "当前：" + (it ? it.n : id) + "（点此取消）";
+    }else{
+      c.style.display = "none";
+    }
+  }
+  updateHint();
+}
+
+// 图元选择面板
+// ==================== 用户模板库面板 ====================
+// 数据来自 VisualField 的 UserTemplate 目录（工程 source 与 06_语料数据/模板库 两处），
+// 后端保持原文件夹层级，前端按层级折叠；缩略图由后端 sdff.render 出 SVG 并落盘缓存。
+const TPL = {loaded:false, nodes:[], q:"", open:{}};
+
+async function openTplPanel(){
+  el("tplPanel").classList.add("show");
+  el("tplSearch").value = TPL.q || "";
+  if(TPL.loaded) renderTplTree();
+  else await loadTplTree();
+  setTimeout(() => el("tplSearch").focus(), 60);
+}
+function closeTplPanel(){ el("tplPanel").classList.remove("show"); }
+
+async function loadTplTree(){
+  el("tplBody").innerHTML = '<div id="tplEmpty">正在读取模板清单…</div>';
+  try{
+    const r = await fetch("/api/tpl/tree").then(x => x.json());
+    TPL.nodes = (r.roots || []).map(rt => {
+      const root = {name:rt.name + "（" + rt.count + "）", rel:"", id:rt.id,
+                    dirs:new Map(), items:[], depth:0};
+      (rt.items || []).forEach(it => insertTplItem(root, it, rt.id));
+      return root;
+    });
+    TPL.loaded = true;
+    renderTplTree();
+  }catch(e){
+    el("tplBody").innerHTML = '<div id="tplEmpty">模板清单读取失败：' + esc(e.message || e) + '</div>';
+  }
+}
+
+function insertTplItem(root, it, rootId){
+  const parts = String(it.rel || "").split("\\");
+  parts.pop();
+  let node = root;
+  for(const p of parts){
+    if(!node.dirs.has(p)){
+      node.dirs.set(p, {name:p, rel:(node.rel ? node.rel + "\\" : "") + p, id:rootId,
+                        dirs:new Map(), items:[], depth:node.depth + 1});
+    }
+    node = node.dirs.get(p);
+  }
+  node.items.push(Object.assign({root:rootId}, it));
+}
+
+function tplNodeCount(n){
+  let c = n.items.length;
+  for(const k of n.dirs.values()) c += tplNodeCount(k);
+  return c;
+}
+function tplHit(n, q){
+  if(!q) return true;
+  if(n.name.toLowerCase().indexOf(q) >= 0) return true;
+  if(n.items.some(i => i.rel.toLowerCase().indexOf(q) >= 0)) return true;
+  for(const k of n.dirs.values()) if(tplHit(k, q)) return true;
+  return false;
+}
+
+function renderTplTree(){
+  const body = el("tplBody");
+  const q = (TPL.q || "").trim().toLowerCase();
+  const html = [];
+  let hits = 0;
+  TPL.nodes.forEach((root, ri) => {
+    if(!tplHit(root, q)) return;
+    const open = q ? true : (TPL.open["r" + ri] !== undefined ? TPL.open["r" + ri] : true);
+    html.push(tplDirHtml(root, q, "r" + ri, open));
+    hits++;
+  });
+  body.innerHTML = hits ? html.join("") : '<div id="tplEmpty">没有匹配的模板</div>';
+  bindTplEvents(body, q);
+}
+
+function tplDirHtml(node, q, key, open){
+  const kids = Array.from(node.dirs.values()).filter(c => tplHit(c, q));
+  let items = node.items.filter(i => !q || i.rel.toLowerCase().indexOf(q) >= 0 ||
+                                       node.name.toLowerCase().indexOf(q) >= 0);
+  const totalItems = items.length;
+  const cap = q ? 400 : 24;             // 首屏每个目录只铺一屏，缩略图首次要现渲染，多了会卡
+  const clipped = items.length > cap;
+  if(clipped) items = items.slice(0, cap);
+  const out = [];
+  out.push('<div class="tdir' + (open ? " open" : "") + '" data-key="' + esc(key) + '"' +
+           ' data-root="' + esc(node.id || "") + '" data-rel="' + esc(node.rel || "") + '">');
+  out.push('<div class="thd"><span class="arrow">' + (open ? "▾" : "▸") + '</span>' +
+           '<span>' + esc(node.name) + '</span><span class="cnt">' + tplNodeCount(node) + '</span>' +
+           (node.rel ? '<button class="ddel" title="删除整个文件夹">×</button>' : '') + '</div>');
+  out.push('<div class="titems">');
+  if(items.length){
+    out.push('<div class="tgrid">');
+    items.forEach(it => {
+      out.push('<div class="tcard" data-root="' + esc(it.root) +
+               '" data-rel="' + esc(it.rel) + '" title="' + esc(it.rel) + '">' +
+               '<div class="thumb"><img loading="lazy" alt="" src="/api/tpl/svg?root=' +
+               encodeURIComponent(it.root) + '&rel=' + encodeURIComponent(it.rel) + '"></div>' +
+               '<div class="nm">' + esc(it.name) + '</div>' +
+               '<button class="del" title="删除该模板">×</button></div>');
+    });
+    out.push('</div>');
+    if(clipped){
+      out.push('<div class="tmore">共 ' + totalItems + ' 个，先显示前 ' + cap +
+               ' 个 —— 用上方搜索框按名字定位更快（搜到就全展开）</div>');
+    }
+  }
+  kids.forEach((c, i) => {
+    const k = key + "." + i;
+    const kopen = q ? true : (TPL.open[k] !== undefined ? TPL.open[k] : (c.depth <= 1));
+    out.push(tplDirHtml(c, q, k, kopen));
+  });
+  out.push('</div></div>');
+  return out.join("");
+}
+
+function bindTplEvents(body, q){
+  body.querySelectorAll(".tdir > .thd").forEach(hd => {
+    hd.onclick = (ev) => {
+      if(ev.target.classList.contains("ddel")) return;
+      const dir = hd.parentElement;
+      const key = dir.dataset.key;
+      dir.classList.toggle("open");
+      TPL.open[key] = dir.classList.contains("open");
+      hd.querySelector(".arrow").textContent = dir.classList.contains("open") ? "▾" : "▸";
+    };
+    // 删除整个文件夹（含子目录里的所有模板），同样是移到「_已删除」
+    const dd = hd.querySelector(".ddel");
+    if(dd){
+      dd.onclick = async (ev) => {
+        ev.stopPropagation();
+        const dir = hd.parentElement;
+        const root = dir.dataset.root, rel = dir.dataset.rel;
+        askConfirm("删除整个文件夹", async (ok) => {
+          if(!ok) return;
+          try{
+            const r = await fetch("/api/tpl?root=" + encodeURIComponent(root) +
+                                  "&rel=" + encodeURIComponent(rel), {method:"DELETE"});
+            const j = await r.json().catch(() => ({}));
+            if(!r.ok) throw new Error(j.detail || ("HTTP " + r.status));
+            toast("已删除文件夹：" + rel + "（移到 " + (j.moved_to || "_已删除") + "）");
+            TPL.loaded = false;
+            await loadTplTree();
+          }catch(e){ toast("删除失败：" + (e.message || e), true); }
+        }, "将把整个文件夹移到「_已删除」（可恢复）：\n" + rel);
+      };
+    }
+  });
+  body.querySelectorAll(".tcard").forEach(card => {
+    card.onclick = (ev) => {
+      if(ev.target.classList.contains("del")) return;
+      insertTemplate(card.dataset.root, card.dataset.rel);
+    };
+    const del = card.querySelector(".del");
+    del.onclick = async (ev) => {
+      ev.stopPropagation();
+      const rel = card.dataset.rel;
+      askConfirm("删除模板", async (ok) => {
+        if(!ok) return;
+        try{
+          const r = await fetch("/api/tpl?root=" + encodeURIComponent(card.dataset.root) +
+                                "&rel=" + encodeURIComponent(rel), {method:"DELETE"});
+          if(!r.ok) throw new Error((await r.json()).detail || r.status);
+          card.remove();
+          TPL.loaded = false;      // 下次打开重新拉清单
+          toast("已删除：" + rel);
+        }catch(e){
+          toast("删除失败：" + (e.message || e), true);
+        }
+      }, "将把该模板移到「_已删除」目录（可恢复）：\n" + rel);
+    };
+  });
+}
+
+/** 把模板作为 RefTemplate 插到当前页面中心。 */
+function insertTemplate(rootId, rel){
+  const di = B.act;
+  if(di < 0){ toast("先在画布上新建或选中一个 PIC 页面", true); return; }
+  const doc = B.docs[di];
+  const s = newShape("RefTemplate", {x:0, y:0}, {x:0, y:0});
+  const pw = doc.page.width || 1920, ph = doc.page.height || 960;
+  s.geom = {x:Math.round(pw / 2 - 60), y:Math.round(ph / 2 - 40)};
+  s.template = rel;
+  s.bind = s.bind || {};
+  s.scale = 1;
+  s.uid = "u" + (B.uidSeq = B.uidSeq + 1);
+  doc.shapes.push(s);
+  B.sel = [{d:di, i:doc.shapes.length - 1}];
+  doc.dirty = true;
+  renderAll(); refreshPanels();
+  closeTplPanel();
+  toast("已插入模板：" + rel.split("\\").pop() + "（右栏可绑定位号）");
+}
+
+el("tplClose").onclick = closeTplPanel;
+el("tplSearch").oninput = () => {
+  clearTimeout(el("tplSearch")._t);
+  el("tplSearch")._t = setTimeout(() => { TPL.q = el("tplSearch").value; renderTplTree(); }, 150);
+};
+el("tplPanel").onclick = (ev) => { if(ev.target.id === "tplPanel") closeTplPanel(); };
+
+// 导入：单个/多个 .template 文件，或整个文件夹（保留里面的目录层级）
+el("tplImport").onclick = (ev) => {
+  const r = el("tplImport").getBoundingClientRect();
+  showCtx(r.left, r.bottom + 4, [
+    {label:"导入模板文件…", fn:() => el("tplFile").click()},
+    {label:"导入整个文件夹…", fn:() => el("tplDirPick").click()},
+  ]);
+};
+el("tplFile").onchange = () => {
+  const files = Array.from(el("tplFile").files || []);
+  el("tplFile").value = "";
+  if(files.length) importTplFiles(files, "导入");
+};
+el("tplDirPick").onchange = () => {
+  const files = Array.from(el("tplDirPick").files || []);
+  el("tplDirPick").value = "";
+  if(files.length) importTplFiles(files, "");
+};
+
+/** 批量导入。files 里带 webkitRelativePath 的按它还原目录层级。 */
+async function importTplFiles(files, fallbackDir){
+  const tpls = files.filter(f => /\.template$/i.test(f.name));
+  if(!tpls.length){ toast("选中的内容里没有 .template 文件", true); return; }
+  let ok = 0, overwrite = 0;
+  const bad = [];
+  for(let i = 0; i < tpls.length; i++){
+    const f = tpls[i];
+    if(i % 10 === 0) toast(`导入中 ${i + 1}/${tpls.length} …`);
+    try{
+      // webkitRelativePath 形如 "00图例/01 浅灰/xxx.template"：去掉文件名就是目标目录
+      const relp = (f.webkitRelativePath || "").replace(/\\/g, "/");
+      let dir = fallbackDir;
+      if(relp.includes("/")){
+        const parts = relp.split("/");
+        parts.pop();
+        parts.shift();                     // 去掉用户选中的最外层文件夹名
+        dir = parts.join("\\");
+      }
+      const buf = await f.arrayBuffer();
+      let bin = "";
+      const bytes = new Uint8Array(buf);
+      for(let k = 0; k < bytes.length; k += 8192){
+        bin += String.fromCharCode.apply(null, bytes.subarray(k, k + 8192));
+      }
+      const body = {root:"r0", dir:dir, name:f.name, data:btoa(bin), overwrite:true};
+      const r = await fetch("/api/tpl/import", {method:"POST",
+        headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+      if(!r.ok) throw new Error((await r.json()).detail || ("HTTP " + r.status));
+      ok++;
+    }catch(e){
+      bad.push(f.name + "：" + (e.message || e));
+    }
+  }
+  TPL.loaded = false;
+  TPL.q = "";
+  el("tplSearch").value = "";
+  await loadTplTree();
+  TPL.nodes.forEach((n, i) => { TPL.open["r" + i] = true; });
+  renderTplTree();
+  if(ok) toast(`已导入 ${ok} 个模板${bad.length ? "，失败 " + bad.length + " 个" : ""}`);
+  if(bad.length) toast("导入失败：" + bad.slice(0, 3).join("；"), true);
+}
+
+function openPicker(){
+  const body = el("pickerBody");
+  body.innerHTML = "";
+  CATALOG.forEach(cat => {
+    const h = document.createElement("div");
+    h.className = "pg";
+    h.textContent = cat.g;
+    body.appendChild(h);
+    const grid = document.createElement("div");
+    grid.className = "pgrid";
+    cat.items.forEach(it => {
+      const d = document.createElement("div");
+      d.className = "pitem";
+      d.dataset.kind = it.id;
+      d.dataset.name = it.n.toLowerCase() + " " + it.id.toLowerCase();
+      d.innerHTML = `<span class="pi">${it.i}</span>
+        <span><span class="pn">${it.n}</span><br><span class="pt">${it.id}</span></span>`;
+      d.onclick = () => {
+        el("picker").classList.remove("show");
+        if(it.id === "Group"){ toast("组合：框选或 Ctrl 多选后右键「组合」"); return; }
+        setTool(it.id);
+        toast("已选 " + it.n + "，在页面上拖动绘制");
+      };
+      d.oncontextmenu = (ev) => {
+        ev.preventDefault();
+        // 左键就是"直接使用"，右键只留一个「添加到常用图形」
+        const isQuick = QUICK().indexOf(it.id) >= 0;
+        showCtx(ev.clientX, ev.clientY, [
+          {label: isQuick ? "已在常用图形里" : "添加到常用图形",
+           dis: isQuick,
+           fn: () => addQuick(it.id)},
+        ]);
+      };
+      // 常用栏里已有的标一下，省得重复添加
+      if(QUICK().indexOf(it.id) >= 0){
+        const badge = document.createElement("span");
+        badge.textContent = "常用";
+        badge.style.cssText = "position:absolute;right:4px;top:4px;font-size:9px;color:#1c4ea6;" +
+          "background:#e8f0fe;border-radius:3px;padding:0 3px";
+        d.style.position = "relative";
+        d.appendChild(badge);
+      }
+      grid.appendChild(d);
+    });
+    body.appendChild(grid);
+  });
+  el("picker").classList.add("show");
+  el("pickerSearch").value = "";
+  el("pickerSearch").focus();
+}
+el("pickerSearch").addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  document.querySelectorAll(".pitem").forEach(d => {
+    d.style.display = !q || d.dataset.name.includes(q) ? "" : "none";
+  });
+});
+el("picker").addEventListener("click", (e) => {
+  if(e.target.id === "picker") el("picker").classList.remove("show");
+});
+
+// ==================== 页面总览 / 搜索 ====================
+let DISK_DOCS = [], DP_ACT = -1;
+function hlName(name, q){
+  if(!q) return esc(name);
+  const i = name.toLowerCase().indexOf(q.toLowerCase());
+  if(i < 0) return esc(name);
+  return esc(name.slice(0, i)) + "<b>" + esc(name.slice(i, i + q.length)) + "</b>" + esc(name.slice(i + q.length));
+}
+function shapeCount(doc){
+  let n = 0;
+  const walk = (arr) => { (arr || []).forEach(s => { n++; if(s.children) walk(s.children); }); };
+  walk(doc.shapes);
+  return n;
+}
+async function openDocPanel(){
+  el("docPanel").classList.add("show");
+  el("docPanelSearch").value = "";
+  DP_ACT = B.act;
+  el("docPanelBody").innerHTML = '<div class="empty">读取中…</div>';
+  try{
+    const j = await api("/api/docs");
+    DISK_DOCS = j.docs || [];
+  }catch(e){ DISK_DOCS = []; }
+  renderDocPanel();
+  el("docPanelSearch").focus();
+}
+function closeDocPanel(){ el("docPanel").classList.remove("show"); }
+function renderDocPanel(){
+  const q = (el("docPanelSearch").value || "").trim();
+  const hit = (n) => !q || n.toLowerCase().includes(q.toLowerCase());
+  const openNames = new Set(B.docs.map(d => d.name));
+  const rows = [];
+  const onCanvas = B.docs.map((d, i) => ({d, i})).filter(o => hit(o.d.name));
+  const offCanvas = DISK_DOCS.filter(x => !openNames.has(x.name) && hit(x.name));
+
+  if(onCanvas.length){
+    rows.push('<div class="dp">画布上 · ' + onCanvas.length + ' 页</div>');
+    onCanvas.forEach(({d, i}) => {
+      const cnt = d.dirty ? "未保存" : (shapeCount(d) + " 图元");
+      rows.push('<div class="drow' + (i === B.act ? " cur" : "") + '" data-doc="' + esc(d.name) + '" data-open="1">' +
+        '<span class="tag on">画布</span>' +
+        '<span class="dn">' + hlName(d.name, q) + '</span>' +
+        '<span class="dm">' + esc(d.page.width) + "×" + esc(d.page.height) + ' · ' + cnt + '</span>' +
+        '<button class="dx" title="删除（移出画布 + 存档移到 _已删除）">×</button></div>');
+    });
+  }
+  if(offCanvas.length){
+    rows.push('<div class="dp">未打开 · ' + offCanvas.length + ' 个已保存画面</div>');
+    offCanvas.forEach(x => {
+      rows.push('<div class="drow" data-doc="' + esc(x.name) + '" data-open="0">' +
+        '<span class="tag off">磁盘</span>' +
+        '<span class="dn">' + hlName(x.name, q) + '</span>' +
+        '<span class="dm">' + Math.max(1, Math.round((x.size || 0) / 1024)) + ' KB</span>' +
+        '<button class="dx" title="删除（存档移到 _已删除）">×</button></div>');
+    });
+  }
+  if(!rows.length){
+    rows.push('<div class="empty">' + (q ? "没有匹配「" + esc(q) + "」的画面" : "画布上还没有页面") + '</div>');
+  }
+  const body = el("docPanelBody");
+  body.innerHTML = rows.join("");
+  el("docCount").textContent = B.docs.length + " 页在画布 · " + DISK_DOCS.length + " 个已保存";
+  body.querySelectorAll(".drow").forEach(nd => {
+    nd.onclick = () => pickDocRow(nd.dataset.doc, nd.dataset.open === "1");
+    const dx = nd.querySelector(".dx");
+    if(dx) dx.onclick = (ev) => { ev.stopPropagation(); deleteDocFlow(nd.dataset.doc); };
+  });
+}
+
+/** 总览里的删除：移出画布 + 把 ir\\<名>.json 移到 ir\\_已删除（可恢复）。 */
+function deleteDocFlow(name){
+  askConfirm("删除「" + name + "」？", async (ok) => {
+    if(!ok) return;
+    try{
+      const r = await fetch("/api/docs/" + encodeURIComponent(name), {method:"DELETE"});
+      const j = await r.json().catch(() => ({}));
+      if(!r.ok) throw new Error(j.detail || ("HTTP " + r.status));
+      const i = B.docs.findIndex(d => d.name === name);
+      if(i >= 0){
+        B.docs.splice(i, 1);
+        B.act = B.docs.length ? Math.min(i, B.docs.length - 1) : -1;
+        B.sel = [];
+      }
+      DISK_DOCS = DISK_DOCS.filter(x => x.name !== name);
+      renderAll(); refreshPanels(); saveLayout(); renderDocPanel();
+      toast("已删除「" + name + "」" + (j.moved_to ? "（移到 " + j.moved_to + "）" : ""));
+    }catch(e){ toast("删除失败: " + e.message, true); }
+  }, "会从画布移除，存档 ir\\" + name + ".json 移到 ir\\_已删除（可恢复）。\n" +
+     "只想从画布上挪走、以后还要用：页面空白处右键「移出画布」。");
+}
+async function pickDocRow(name, isOpen){
+  closeDocPanel();
+  try{
+    if(isOpen){
+      const i = B.docs.findIndex(d => d.name === name);
+      if(i < 0) return;
+      B.act = i; B.sel = [];
+      renderAll(); refreshPanels();
+      focusDoc(i);
+      flashDoc(name);
+    }else{
+      await openDoc(name);
+      flashDoc(name);
+    }
+  }catch(e){ toast("定位失败: " + e.message, true); }
+}
+function flashDoc(name){
+  B.flash = name;
+  renderAll();
+  clearTimeout(flashDoc._t);
+  flashDoc._t = setTimeout(() => { B.flash = null; renderAll(); }, 1100);
+}
+el("docSearchBtn").onclick = openDocPanel;
+el("docPanelSearch").addEventListener("input", renderDocPanel);
+el("docPanelSearch").addEventListener("keydown", (e) => {
+  if(e.key === "Escape"){ e.preventDefault(); closeDocPanel(); }
+  if(e.key === "Enter"){
+    e.preventDefault();
+    const first = el("docPanelBody").querySelector(".drow");
+    if(first) pickDocRow(first.dataset.doc, first.dataset.open === "1");
+  }
+});
+el("docPanelFit").onclick = () => { closeDocPanel(); fitAll(); };
+el("docPanel").addEventListener("click", (e) => {
+  if(e.target.id === "docPanel") closeDocPanel();
+});
+window.addEventListener("keydown", (ev) => {
+  if((ev.ctrlKey || ev.metaKey) && (ev.key === "k" || ev.key === "K" || ev.key === "f" || ev.key === "F")){
+    const tag = (ev.target && ev.target.tagName) || "";
+    if(tag === "INPUT" || tag === "TEXTAREA") return;   // 不抢输入框里的 Ctrl+F
+    ev.preventDefault();
+    openDocPanel();
+  }
+});
+
+// ==================== 文档操作 ====================
+async function api(path, opts){
+  const r = await fetch(path, opts);
+  if(!r.ok){
+    let msg = r.status;
+    try{ const j = await r.json(); msg = j.detail || msg; }catch(_){}
+    const err = new Error(msg);
+    err.status = r.status;          // 保留状态码：只有 404 才算"这页真没了"
+    throw err;
+  }
+  return r.json();
+}
+let LAYOUT_WRITE = true;   // 自检时关掉，别把测试页写进用户真实的画布清单
+let BOOTING = true;        // 启动加载阶段禁止回写清单（页面还没读全，写下去就会截短）
+function saveLayout(){
+  if(!LAYOUT_WRITE) return;
+  clearTimeout(saveLayout._t);
+  saveLayout._t = setTimeout(() => {
+    if(BOOTING || !LAYOUT_WRITE) return;
+    const payload = {cards:B.docs.filter(d => !d.demo).map(d => ({name:d.name, x:d.bx, y:d.by,
+      w:d.page.width || 1920, h:d.page.height || 960}))};
+    fetch("/api/canvas", {method:"PUT", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(payload)}).catch(() => {});
+  }, 400);
+}
+
+function docPayload(doc){
+  return {version:1, name:doc.name, page:doc.page, shapes:doc.shapes};
+}
+function placeNew(){
+  // 新页面放在已有页面的右侧
+  if(!B.docs.length) return {x:0, y:0};
+  const right = Math.max(...B.docs.map(d => d.bx + (d.page.width || 1920)));
+  return {x:right + 120, y:B.docs[0].by};
+}
+
+function focusDoc(di){
+  // 把视图对准某一页（新建/打开后自动居中，避免新页缩成小方块）
+  const doc = B.docs[di];
+  if(!doc) return;
+  const vw = viewport.clientWidth - 80 - 290, vh = viewport.clientHeight - 46 - 24;
+  const pw = doc.page.width || 1920, ph = doc.page.height || 960;
+  B.k = Math.max(0.05, Math.min(vw / (pw + 80), vh / (ph + 80), 1.0));
+  B.vx = 80 + (vw - pw * B.k) / 2 - doc.bx * B.k;
+  B.vy = 46 + (vh - ph * B.k) / 2 - doc.by * B.k;
+  applyView();
+}
+
+async function createDoc(name){
+  await api("/api/docs", {method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({name})});
+  const pos = placeNew();
+  const doc = {name, page:{width:1920, height:960, title:name}, shapes:[],
+    bx:pos.x, by:pos.y, layers:[{id:0, name:"图层 1", visible:true, locked:false}],
+    curLayer:0, dirty:false};
+  B.docs.push(doc);
+  B.act = B.docs.length - 1;
+  B.sel = [];
+  B.tool = "select";
+  renderAll(); refreshPanels(); saveLayout();
+  focusDoc(B.act);
+  toast("已新建 " + name + "，左栏选图元即可在页面上画");
+}
+async function openDoc(name, bx, by){
+  if(B.docs.some(d => d.name === name)){
+    B.act = B.docs.findIndex(d => d.name === name);
+    renderAll(); refreshPanels();
+    toast("该画面已在画布上");
+    return;
+  }
+  const j = await api("/api/docs/" + encodeURIComponent(name));
+  const pos = (bx === undefined) ? placeNew() : {x:bx, y:by};
+  const doc = {name:j.name || name, page:j.page || {width:1920, height:960, title:name},
+    shapes:j.shapes || [], bx:pos.x, by:pos.y,
+    layers:[{id:0, name:"图层 1", visible:true, locked:false}], curLayer:0, dirty:false};
+  const maxL = Math.max(0, ...doc.shapes.map(s => s.layer || 0));
+  for(let i = 1; i <= maxL; i++) doc.layers.push({id:i, name:"图层 " + (i+1), visible:true, locked:false});
+  prepareDoc(doc);
+  B.docs.push(doc);
+  B.act = B.docs.length - 1;
+  B.sel = [];
+  renderAll(); refreshPanels(); saveLayout();
+  focusDoc(B.act);
+}
+function removeDoc(di){
+  const doc = B.docs[di];
+  if(!doc) return;
+  const doRemove = () => {
+    B.docs.splice(di, 1);
+    B.act = B.docs.length ? Math.min(di, B.docs.length - 1) : -1;
+    B.sel = [];
+    renderAll(); refreshPanels(); saveLayout();
+    toast(`「${doc.name}」已移出画布，存档仍在（总览里可再打开）`);
+  };
+  if(doc.dirty){
+    askConfirm(`「${doc.name}」有未保存的修改，仍要移出画布吗？`, (yes) => { if(yes) doRemove(); });
+    return;
+  }
+  doRemove();
+}
+
+el("btnNew").onclick = async () => {
+  const names = B.docs.map(d => d.name);
+  let i = 1;
+  while(names.includes("画面" + i)) i++;
+  askText("新建 PIC 画面", "画面" + i, async (name) => {
+    if(!name) return;
+    if(names.includes(name)){ toast("已存在同名页面", true); return; }
+    try{ await createDoc(name); }catch(e){ toast("新建失败: " + e.message, true); }
+  }, "画面名会成为保存的文件名（ir/画面名.json），建好后左栏选图元即可在页面上画。");
+};
+
+/** 弹系统资源管理器选路径。mode: file | files | dir | save */
+async function pickPath(opts){
+  const j = await api("/api/pick", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify(opts || {})});
+  if(!j.ok) throw new Error(j.error || "选择窗口打不开");
+  return (j.paths && j.paths[0]) || "";
+}
+
+/** 把 .pic 导入成画布上的新页面（「打开 .pic…」走这里）。 */
+async function importPicPath(path){
+  if(!path) return;
+  try{
+    const j = await api("/api/import", {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({path})});
+    if(!j.imported){ toast("没有可重建的图元。" + (j.warning || ""), true); return; }
+    const base = (path.split(/[\\\/]/).pop() || "导入").replace(/\.pic$/i, "");
+    let name = base + "_重构";
+    let n = 2;
+    while(B.docs.some(d => d.name === name)) name = base + "_重构" + (n++);
+    await api("/api/docs", {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({name})});
+    const pos = placeNew();
+    const doc = {name, page:j.page || {width:1920, height:960, title:base},
+      shapes:j.shapes || [], bx:pos.x, by:pos.y,
+      layers:[{id:0, name:"图层 1", visible:true, locked:false}], curLayer:0, dirty:true};
+    const maxL = Math.max(0, ...doc.shapes.map(s => s.layer || 0));
+    for(let i = 1; i <= maxL; i++) doc.layers.push({id:i, name:"图层 " + (i+1), visible:true, locked:false});
+    prepareDoc(doc);
+    B.docs.push(doc);
+    B.act = B.docs.length - 1;
+    B.sel = [];
+    fitAll(); renderAll(); refreshPanels(); saveLayout();
+    toast(`已打开 ${path}（${j.imported} 个图元）` + (j.warning ? "（" + j.warning + "）" : ""), !!j.warning);
+  }catch(e){ toast("打开失败: " + e.message, true); }
+}
+
+/** 批量导入：文件夹 / .zip 里所有 .pic → 逐个存成画面并铺到画布上。 */
+async function importBatch(srcPath){
+  let scan;
+  try{
+    scan = await api("/api/import_scan", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({path: srcPath})});
+  }catch(e){ toast("扫描失败: " + e.message, true); return 0; }
+  if(!scan.total){ toast("这个位置里没有 .pic 文件", true); return 0; }
+  const items = scan.items || [];
+  let ok = 0, bad = 0;
+  const warns = [];
+  for(let i = 0; i < items.length; i++){
+    const it = items[i];
+    toast(`导入中 ${i + 1}/${items.length}：${it.disp}`);
+    try{
+      const j = await api("/api/import_one", {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({token: scan.token, idx: it.idx})});
+      if(j.ok){
+        const pos = placeNew();
+        const doc = {name:j.name, page:j.page || {width:1920, height:960, title:j.name},
+          shapes:j.shapes || [], bx:pos.x, by:pos.y,
+          layers:[{id:0, name:"图层 1", visible:true, locked:false}], curLayer:0, dirty:false};
+        const maxL = Math.max(0, ...doc.shapes.map(s => s.layer || 0));
+        for(let k = 1; k <= maxL; k++) doc.layers.push({id:k, name:"图层 " + (k+1), visible:true, locked:false});
+        prepareDoc(doc);
+        B.docs.push(doc);
+        B.act = B.docs.length - 1;
+        ok++;
+        if(j.warning) warns.push(j.name);
+      }else{ bad++; }
+    }catch(e){ bad++; }
+  }
+  try{ await api("/api/import_done", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({token: scan.token})}); }catch(e){}
+  B.sel = [];
+  fitAll(); renderAll(); refreshPanels(); saveLayout();
+  let msg = `已导入 ${ok} 个画面`;
+  if(bad) msg += `，失败 ${bad} 个`;
+  if(scan.truncated) msg += `（共 ${scan.total} 个，本次只处理前 ${scan.limit} 个）`;
+  toast(msg, bad > 0);
+  if(warns.length) toast(`有 ${warns.length} 个画面含无法重建的图元（重导出会丢失），详见各页提示`, true);
+  return ok;
+}
+
+/**
+ * 打开…：单个 .pic / .zip，或整个文件夹。
+ * 单个 .pic 走 importPicPath；其余走 importBatch（批量落盘 + 铺画布 + 进总览）。
+ */
+async function openAnyFlow(mode){
+  let path = "";
+  try{
+    path = await pickPath(mode === "dir"
+      ? {mode:"dir", title:"打开文件夹（把里面的 .pic 全部导入）"}
+      : {mode:"file", title:"打开 .pic 或 .zip",
+         filetypes:[["画面 / 压缩包","*.pic;*.zip"],["VisualField 画面","*.pic"],
+                    ["压缩包","*.zip"],["所有文件","*.*"]]});
+  }catch(e){
+    toast("选择窗口打不开，改为手填路径", true);
+    askText("打开（.pic / .zip / 文件夹的完整路径）", "", (p) => {
+      if(!p) return;
+      if(/\.zip$/i.test(p) || /[\\\/]$/.test(p)) importBatch(p); else importPicPath(p);
+    }, "例如 C:\\Users\\Lenovo\\Desktop\\预冷系统.pic 或 D:\\组态备份\\2065");
+    return;
+  }
+  if(!path) return;
+  if(/\.zip$/i.test(path)) await importBatch(path);
+  else if(/\.pic$/i.test(path)) await importPicPath(path);
+  else await importBatch(path);      // 选到的是文件夹
+}
+
+// 打开…：点开是个两项菜单（文件 / 文件夹），两行都走系统资源管理器
+el("btnOpen").onclick = () => {
+  const r = el("btnOpen").getBoundingClientRect();
+  showCtx(r.left, r.bottom + 4, [
+    {label:"打开 .pic / .zip 文件…", fn:() => openAnyFlow("file")},
+    {label:"打开文件夹（批量导入…）", fn:() => openAnyFlow("dir")},
+  ]);
+};
+
+// 保存（按钮与 Ctrl+S 共用）
+async function saveDirty(){
+  const dirty = B.docs.filter(d => d.dirty);
+  if(!dirty.length){ toast("没有需要保存的修改"); return 0; }
+  let ok = 0;
+  for(const d of dirty){
+    try{
+      await api("/api/docs/" + encodeURIComponent(d.name), {method:"PUT",
+        headers:{"Content-Type":"application/json"}, body:JSON.stringify(docPayload(d))});
+      d.dirty = false; ok++;
+    }catch(e){ toast("保存失败 " + d.name + ": " + e.message, true); }
+  }
+  if(ok){ toast(`已保存 ${ok} 个画面`); renderAll(); refreshPanels(); }
+  return ok;
+}
+el("btnSave").onclick = () => saveDirty();
+
+// 导出到…：资源管理器选保存位置（默认桌面 + 画面名）
+el("btnExport").onclick = async () => {
+  const doc = actDoc();
+  if(!doc){ toast("先新建或选中一个页面", true); return; }
+  let target = "";
+  try{
+    target = await pickPath({mode:"save", title:"导出 .pic 到…",
+      initialfile: doc.name + ".pic",
+      filetypes:[["VisualField 画面","*.pic"],["所有文件","*.*"]]});
+  }catch(e){ toast("选择窗口打不开: " + e.message, true); return; }
+  if(!target) return;
+  try{
+    await api("/api/docs/" + encodeURIComponent(doc.name), {method:"PUT",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify(docPayload(doc))});
+    doc.dirty = false;
+    const j = await api("/api/docs/" + encodeURIComponent(doc.name) + "/export?target=" +
+      encodeURIComponent(target), {method:"POST",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify(docPayload(doc))});
+    toast(`已导出 ${j.size} B（${j.shapes} 图元）→ ${j.written}`);
+    renderAll(); refreshPanels();
+  }catch(e){ toast("导出失败: " + e.message, true); }
+};
+
+el("btnPreview").onclick = async () => {
+  const doc = actDoc();
+  if(!doc){ toast("先选中一个页面", true); return; }
+  if(B.preview[doc.name]){ delete B.preview[doc.name]; renderAll(); toast("已回到编辑视图"); return; }
+  try{
+    const j = await api("/api/docs/" + encodeURIComponent(doc.name) + "/preview", {method:"POST",
+      headers:{"Content-Type":"application/json"}, body:JSON.stringify(docPayload(doc))});
+    B.preview[doc.name] = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(j.svg);
+    renderAll();
+    toast(`预览模式（${j.pic_size} B），再点一次回到编辑`);
+  }catch(e){ toast("预览失败: " + e.message, true); }
+};
+
+// ==================== 页面属性（点空白处 = 编辑页面本身） ====================
+function renderPageProps(body){
+  const doc = actDoc();
+  if(!doc){ body.innerHTML = '<div class="empty">先在画布上新建或打开一个 PIC 页面</div>'; return; }
+  const pg = doc.page;
+  if(pg.bg === undefined) pg.bg = "#ffffff";
+  if(pg.grid === undefined) pg.grid = false;
+  if(pg.gridSize === undefined) pg.gridSize = 20;
+  body.innerHTML = "";
+  const hint = document.createElement("div");
+  hint.className = "pghint";
+  hint.textContent = "页面（背景）属性 —— 点画布上这页的空白处即可回到这里";
+  body.appendChild(hint);
+
+  const mk = (label, html, handler) => {
+    const r = document.createElement("div");
+    r.className = "row";
+    r.innerHTML = `<label>${label}</label>` + html;
+    body.appendChild(r);
+    const inp = r.querySelector("input,select");
+    if(inp && handler){
+      inp.addEventListener("change", handler);
+      if(inp.type === "number" || inp.type === "text") inp.addEventListener("input", handler);
+    }
+    return r;
+  };
+
+  mk("画面名", `<input type="text" value="${esc(doc.name)}">`, (e) => {
+    const v = e.target.value.trim();
+    if(!v || v === doc.name){ e.target.value = doc.name; return; }
+    if(B.docs.some(d => d !== doc && d.name === v)){ toast("页面名重复", true); e.target.value = doc.name; return; }
+    doc.name = v; doc.dirty = true;
+    renderAll(); refreshPanels(); saveLayout();
+  });
+  mk("标题", `<input type="text" value="${esc(pg.title || "")}">`, (e) => {
+    pg.title = e.target.value; doc.dirty = true; renderAll();
+  });
+  const wh = mk("宽 × 高",
+    `<input type="number" min="200" step="10" value="${pg.width}">` +
+    `<input type="number" min="200" step="10" value="${pg.height}">`, null);
+  wh.querySelectorAll("input")[0].addEventListener("change", (e) => {
+    pg.width = Math.max(200, +e.target.value || 1920); doc.dirty = true; renderAll(); saveLayout();
+  });
+  wh.querySelectorAll("input")[1].addEventListener("change", (e) => {
+    pg.height = Math.max(200, +e.target.value || 960); doc.dirty = true; renderAll(); saveLayout();
+  });
+
+  const bgRow = mk("背景色",
+    `<input type="color" value="${esc(pg.bg)}"><span class="cv">${esc(pg.bg)}</span>`, (e) => {
+      pg.bg = e.target.value;
+      const sp = bgRow.querySelector(".cv");
+      if(sp) sp.textContent = pg.bg;
+      doc.dirty = true; renderAll();
+    });
+
+  const gRow = document.createElement("div");
+  gRow.className = "row";
+  gRow.innerHTML = `<label>网格</label><input type="checkbox" style="flex:0 0 auto;width:15px;height:15px"
+    ${pg.grid ? "checked" : ""}><span style="flex:1;font-size:11.5px;color:#5b6470">显示网格</span>`;
+  body.appendChild(gRow);
+  gRow.querySelector("input").addEventListener("change", (e) => {
+    pg.grid = e.target.checked; doc.dirty = true; renderAll(); syncProps();
+  });
+
+  if(pg.grid){
+    mk("网格间距", `<input type="number" min="4" max="200" step="2" value="${pg.gridSize}">`, (e) => {
+      pg.gridSize = Math.max(4, +e.target.value || 20); doc.dirty = true; renderAll();
+    });
+  }
+
+  const stat = document.createElement("div");
+  stat.className = "pgstat";
+  stat.textContent = `${doc.shapes.length} 个图元 · ${doc.layers.length} 个图层` +
+                     (doc.dirty ? " · 未保存" : "");
+  body.appendChild(stat);
+}
+
+// 页面属性全部并入右栏「属性」区的页面表单（renderPageProps），这里不再单独绑控件
+
+el("btnIn").onclick = () => {
+  const cx = viewport.clientWidth/2, cy = viewport.clientHeight/2;
+  const nk = Math.min(6, B.k * 1.2), r = nk / B.k;
+  B.vx = cx - (cx - B.vx)*r; B.vy = cy - (cy - B.vy)*r; B.k = nk; applyView();
+};
+el("btnOut").onclick = () => {
+  const cx = viewport.clientWidth/2, cy = viewport.clientHeight/2;
+  const nk = Math.max(0.05, B.k / 1.2), r = nk / B.k;
+  B.vx = cx - (cx - B.vx)*r; B.vy = cy - (cy - B.vy)*r; B.k = nk; applyView();
+};
+el("btnFit").onclick = fitAll;
+
+// ==================== 启动 ====================
+(async function init(){
+  buildTools();
+  initFolds();
+  setTool("select");
+  applyView();
+  try{
+    const r = await fetch("/api/templates?q=" + encodeURIComponent("位号面板"));
+    const j = await r.json();
+    TPL_CACHE = j.templates || [];
+    if(!TPL_CACHE.length){ TPL_CACHE = (await (await fetch("/api/templates")).json()).templates || []; }
+  }catch(e){ TPL_CACHE = []; }
+
+  let manifest = {cards:[]};
+  try{ manifest = await (await fetch("/api/canvas")).json(); }catch(e){}
+  const lost = [];
+  for(const c of (manifest.cards || [])){
+    try{ await openDoc(c.name, c.x, c.y); }
+    catch(e){
+      // 只有 404（文件真的被删了）才算幽灵页；网络抖动/超时一律保留在清单里，
+      // 绝不能因为一次读失败就把用户的画布布局写短。
+      if(e && e.status === 404) lost.push(c.name);
+      window.__bootErrs = (window.__bootErrs || []).concat([c.name + ":" + (e && e.message)]);
+    }
+  }
+  // 画布为空时，若已有保存过的画面则提示；否则自动建一个
+  if(!B.docs.length && !(manifest.cards || []).length){
+    try{
+      const j = await api("/api/docs");
+      if(j.docs && j.docs.length){
+        await openDoc(j.docs[0].name);
+      }else{
+        await createDoc("画面1");
+      }
+    }catch(e){}
+  }else if(!B.docs.length){
+    // 清单里有页面但一个都没读上来：这次只是没渲染出来，清单一个字都不许改
+    toast("有 " + manifest.cards.length + " 个页面读取失败，画布清单已原样保留，重开一次试试", true);
+  }
+  // 启动阶段的 openDoc 会顺手 saveLayout，这里先掐掉在途的那次写入
+  clearTimeout(saveLayout._t);
+  BOOTING = false;
+  if(lost.length) saveLayout();
+  if(B.docs.length){ B.act = 0; fitAll(); }
+  renderAll(); refreshPanels();
+})();
+
+// 供自动化测试调用
+window.__board = {B, renderAll, refreshPanels, createDoc, openDoc, setTool, fitAll, applyAlign};
+
+// ==================== 自检（?selftest=1，仅用于回归） ====================
+async function runSelfTest(){
+  const out = [];
+  const rec = (name, cond, extra) => out.push((cond ? "PASS " : "FAIL ") + name + (extra ? " | " + extra : ""));
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const worldToClient = (wx, wy) => {
+    const r = board.getBoundingClientRect();
+    return {x: r.left + B.vx + wx * B.k, y: r.top + B.vy + wy * B.k};
+  };
+  const fire = (target, type, cx, cy) => {
+    target.dispatchEvent(new PointerEvent(type, {
+      clientX: cx, clientY: cy, button: 0, buttons: 1, bubbles: true,
+      cancelable: true, pointerId: 1, pointerType: "mouse",
+    }));
+  };
+  const dragOnBoard = async (x1, y1, x2, y2) => {
+    const a = worldToClient(x1, y1), b = worldToClient(x2, y2);
+    fire(board, "pointerdown", a.x, a.y);
+    await sleep(20);
+    fire(window, "pointermove", (a.x + b.x) / 2, (a.y + b.y) / 2);
+    await sleep(20);
+    fire(window, "pointermove", b.x, b.y);
+    await sleep(20);
+    fire(window, "pointerup", b.x, b.y);
+    await sleep(30);
+  };
+  const tmpName = "自检临时" + Date.now().toString().slice(-5);
+  LAYOUT_WRITE = false;   // 自检不写画布清单
+  try{
+    await createDoc(tmpName);
+    await sleep(40);
+    const di = B.docs.findIndex(d => d.name === tmpName);
+    rec("新建页面进入画布", di >= 0 && B.act === di, "docs=" + B.docs.length);
+
+    const doc = B.docs[di];
+    const before = doc.shapes.length;
+    setTool("Rect");
+    await dragOnBoard(doc.bx + 100, doc.by + 100, doc.bx + 300, doc.by + 220);
+    rec("左栏矩形工具绘制生成图元", doc.shapes.length === before + 1,
+        "shapes=" + doc.shapes.length);
+    const r1 = doc.shapes[doc.shapes.length - 1];
+    rec("绘制后自动回到选择工具", B.tool === "select", "tool=" + B.tool);
+    rec("矩形几何正确", r1 && r1.kind === "Rect" && Math.abs((r1.geom.x2 - r1.geom.x1) - 200) < 6,
+        r1 ? JSON.stringify(r1.geom) : "null");
+
+    setTool("Ellipse");
+    await dragOnBoard(doc.bx + 120, doc.by + 300, doc.bx + 420, doc.by + 420);
+    const r2 = doc.shapes[doc.shapes.length - 1];
+    rec("椭圆工具绘制", !!r2 && r2.kind === "Ellipse", r2 ? r2.kind : "null");
+
+    setTool("Pie");
+    await dragOnBoard(doc.bx + 120, doc.by + 460, doc.bx + 240, doc.by + 580);
+    const pie1 = doc.shapes[doc.shapes.length - 1];
+    rec("扇形工具绘制", !!pie1 && pie1.kind === "Pie", pie1 ? pie1.kind : "null");
+
+    // 多选 + 左对齐
+    const i1 = doc.shapes.indexOf(r1), i2 = doc.shapes.indexOf(r2);
+    B.sel = [{d:di, i:i1}, {d:di, i:i2}];
+    refreshPanels();
+    rec("多选时对齐按钮可用", !document.querySelector('[data-al="left"]').disabled);
+    applyAlign("left");
+    await sleep(20);
+    const l1 = bboxLocal(r1).x1, l2 = bboxLocal(r2).x1;
+    rec("左对齐生效", Math.abs(l1 - l2) < 1.5, l1 + " vs " + l2);
+
+    applyAlign("samew");
+    await sleep(20);
+    const w1 = bboxLocal(r1).x2 - bboxLocal(r1).x1;
+    const w2 = bboxLocal(r2).x2 - bboxLocal(r2).x1;
+    rec("等宽生效", Math.abs(w1 - w2) < 1.5, w1 + " vs " + w2);
+
+    // 单选 + 属性面板
+    B.sel = [{d:di, i:i2}];
+    refreshPanels();
+    const inputs = document.querySelectorAll("#propBody input");
+    rec("右栏属性面板有可编辑字段", inputs.length >= 4, "inputs=" + inputs.length);
+    rec("图元列表渲染条目", document.querySelectorAll("#shapeList .li").length === doc.shapes.length);
+
+    // 拖动图元
+    const idx2 = doc.shapes.indexOf(r2);
+    const b0 = bboxLocal(r2);
+    const kBefore = B.k;
+    const c0 = worldToClient(doc.bx + (b0.x1 + b0.x2) / 2, doc.by + (b0.y1 + b0.y2) / 2);
+    fire(board, "pointerdown", c0.x, c0.y);
+    await sleep(20);
+    const dmode = B.drag ? B.drag.mode : "none";
+    fire(window, "pointermove", c0.x + 40, c0.y + 30);
+    await sleep(20);
+    fire(window, "pointerup", c0.x + 40, c0.y + 30);
+    await sleep(30);
+    const b1 = bboxLocal(doc.shapes[idx2]);
+    rec("拖拽移动图元", Math.abs((b1.x1 - b0.x1) - 40 / kBefore) < 6 && Math.abs((b1.y1 - b0.y1) - 30 / kBefore) < 6,
+        "dx=" + (b1.x1 - b0.x1).toFixed(1) + " dy=" + (b1.y1 - b0.y1).toFixed(1) +
+        " expect=" + (40 / kBefore).toFixed(1) + " k=" + kBefore.toFixed(3) + " drag=" + dmode);
+
+    // 保存 + 导出走后端
+    const saved = await fetch("/api/docs/" + encodeURIComponent(tmpName));
+    rec("后端文档可读取", saved.ok, "status=" + saved.status);
+    const exp = await api("/api/docs/" + encodeURIComponent(tmpName) + "/export?dry_run=1",
+      {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(docPayload(doc))});
+    rec("导出 .pic 成功", exp.ok && exp.size > 0, "size=" + exp.size + " shapes=" + exp.shapes);
+
+    // 预览（真实渲染器）
+    const pv = await api("/api/docs/" + encodeURIComponent(tmpName) + "/preview",
+      {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(docPayload(doc))});
+    rec("整页预览渲染成功", pv.ok && /<svg/i.test(pv.svg), "pic=" + pv.pic_size);
+
+    // 图元面板
+    openPicker();
+    await sleep(20);
+    rec("图元选择面板可打开", el("picker").classList.contains("show"));
+    rec("面板含基础图元项", document.querySelectorAll("#pickerBody .pitem").length >= 18,
+        "items=" + document.querySelectorAll("#pickerBody .pitem").length);
+    el("picker").classList.remove("show");
+
+    // 页内对话框（新建 PIC 的真实入口，不依赖 window.prompt）
+    let got = null;
+    askText("测试新建", "abc", (v) => { got = v; });
+    await sleep(40);
+    rec("新建对话框弹出", el("dlg").classList.contains("show") && !!el("dlgInput"));
+    el("dlgInput").value = "手动输入";
+    el("dlgOk").onclick();
+    await sleep(60);
+    rec("对话框回传输入值", got === "手动输入", "got=" + got);
+
+    let cfm = null;
+    askConfirm("确认测试", (v) => { cfm = v; });
+    await sleep(30);
+    el("dlgCancel").onclick();
+    await sleep(30);
+    rec("确认框取消返回 false", cfm === false, "cfm=" + cfm);
+
+    // 框选 + Ctrl 点选 + 批量属性
+    setTool("Rect");
+    await dragOnBoard(doc.bx + 500, doc.by + 500, doc.bx + 560, doc.by + 560);
+    setTool("Rect");
+    await dragOnBoard(doc.bx + 600, doc.by + 500, doc.bx + 660, doc.by + 560);
+    const selA = B.sel.length;
+    {
+      const a = worldToClient(doc.bx + 470, doc.by + 470);
+      const b2 = worldToClient(doc.bx + 690, doc.by + 590);
+      fire(board, "pointerdown", a.x, a.y);
+      await sleep(20);
+      fire(window, "pointermove", b2.x, b2.y);
+      await sleep(40);
+      var midSel = B.sel.length;
+      fire(window, "pointerup", b2.x, b2.y);
+      await sleep(40);
+    }
+    rec("框选能选中一片图元", midSel === 2 && B.sel.length === 2,
+        "mid=" + midSel + " after=" + B.sel.length + " 新增前=" + selA);
+
+    // 点空白单点清空
+    {
+      const e0 = worldToClient(doc.bx + 900, doc.by + 900);
+      fire(board, "pointerdown", e0.x, e0.y);
+      await sleep(20);
+      fire(window, "pointerup", e0.x, e0.y);
+      await sleep(30);
+    }
+    rec("页面空白单击清空选择", B.sel.length === 0, "sel=" + B.sel.length);
+
+    // Ctrl 点击追加
+    {
+      const p1 = worldToClient(doc.bx + 530, doc.by + 530);
+      fire(board, "pointerdown", p1.x, p1.y);
+      await sleep(20);
+      fire(window, "pointerup", p1.x, p1.y);
+      await sleep(30);
+      const one = B.sel.length;
+      const p2 = worldToClient(doc.bx + 630, doc.by + 530);
+      board.dispatchEvent(new PointerEvent("pointerdown", {
+        clientX: p2.x, clientY: p2.y, button: 0, buttons: 1, bubbles: true,
+        cancelable: true, pointerId: 1, pointerType: "mouse", ctrlKey: true,
+      }));
+      await sleep(30);
+      fire(window, "pointerup", p2.x, p2.y);
+      await sleep(40);
+      rec("Ctrl 点击追加选择", one === 1 && B.sel.length === 2,
+          "one=" + one + " total=" + B.sel.length);
+    }
+
+    // 批量改色
+    const colorInputs = document.querySelectorAll("#propBody input[type=color]");
+    rec("多选后面板给出批量颜色字段", colorInputs.length >= 1, "n=" + colorInputs.length);
+    if(colorInputs.length){
+      const ci = colorInputs[0];
+      ci.value = "#ff0000";
+      ci.dispatchEvent(new Event("input", {bubbles:true}));
+      await sleep(40);
+      const fills = B.sel.map(r => (B.docs[r.d].shapes[r.i].style || {}).fill);
+      rec("批量改色应用到全部选中", fills.length === 2 && fills.every(f => f === "#ff0000"),
+          fills.join(","));
+    }
+    B.sel = [];
+
+    // ---- 逐点绘制（折线：连点加点、右键收尾） ----
+    setTool("PolyLine");
+    {
+      const c1 = worldToClient(doc.bx + 1000, doc.by + 700);
+      fire(window, "pointermove", c1.x, c1.y); await sleep(20);
+      fire(board, "pointerdown", c1.x, c1.y); await sleep(20);
+      fire(window, "pointerup", c1.x, c1.y); await sleep(20);
+      for(const [dx, dy] of [[60, 40], [120, 0]]){
+        const c = worldToClient(doc.bx + 1000 + dx, doc.by + 700 + dy);
+        fire(window, "pointermove", c.x, c.y); await sleep(25);   // 真机上鼠标会先移动过来
+        fire(board, "pointerdown", c.x, c.y); await sleep(20);
+        fire(window, "pointerup", c.x, c.y); await sleep(20);
+      }
+      const inPen = !!B.pen;
+      board.dispatchEvent(new MouseEvent("contextmenu", {
+        bubbles:true, cancelable:true, clientX: c1.x, clientY: c1.y, button: 2}));
+      await sleep(50);
+      const pl = doc.shapes[doc.shapes.length - 1];
+      rec("折线逐点绘制 + 右键收尾",
+          inPen && !B.pen && pl && pl.kind === "PolyLine" && pl.points && pl.points.length === 3,
+          "pen=" + inPen + " n=" + (pl && pl.points ? pl.points.length : -1));
+    }
+
+    // ---- 多边形点数不足自动放弃 ----
+    setTool("Polygon");
+    {
+      const c1 = worldToClient(doc.bx + 1200, doc.by + 700);
+      fire(board, "pointerdown", c1.x, c1.y); await sleep(20);
+      fire(window, "pointerup", c1.x, c1.y); await sleep(20);
+      const c2 = worldToClient(doc.bx + 1280, doc.by + 700);
+      fire(board, "pointerdown", c2.x, c2.y); await sleep(20);
+      fire(window, "pointerup", c2.x, c2.y); await sleep(20);
+      const had = doc.shapes.length;
+      board.dispatchEvent(new MouseEvent("contextmenu", {
+        bubbles:true, cancelable:true, clientX: c2.x, clientY: c2.y, button: 2}));
+      await sleep(50);
+      rec("多边形不足 3 点自动放弃", doc.shapes.length === had - 1,
+          "had=" + had + " now=" + doc.shapes.length);
+    }
+
+    // ---- 组合 / 取消组合 ----
+    {
+      const rects = doc.shapes.map((s, i) => s.kind === "Rect" ? i : -1).filter(i => i >= 0).slice(0, 2);
+      const cnt0 = doc.shapes.length;
+      B.sel = rects.map(i => ({d:di, i}));
+      refreshPanels();
+      doGroup();
+      await sleep(40);
+      const grp = doc.shapes[doc.shapes.length - 1];
+      rec("多选后组合成组", grp && grp.kind === "Group" &&
+          grp.children.length === 2 && doc.shapes.length === cnt0 - 1,
+          "kids=" + (grp && grp.children ? grp.children.length : -1));
+      doUngroup();
+      await sleep(40);
+      rec("取消组合还原图元", doc.shapes.length === cnt0, "n=" + doc.shapes.length);
+      B.sel = [];
+    }
+
+    // ---- 线型 / 网纹 / 渐变渲染 ----
+    {
+      const sr = doc.shapes.find(s => s.kind === "Rect");
+      if(sr){
+        sr.style.dash = 1;
+        renderAll();
+        rec("线型虚线渲染", /stroke-dasharray="10,5"/.test(svgG.innerHTML), "");
+        sr.style.hatch = 4;
+        sr.style.step = 10;
+        renderAll();
+        rec("网纹填充渲染为 pattern", /<pattern/.test(svgG.innerHTML), "");
+        delete sr.style.hatch;
+        sr.style.grad = 2;
+        renderAll();
+        rec("渐变渲染为 linearGradient", /<linearGradient/.test(svgG.innerHTML), "");
+        delete sr.style.grad; delete sr.style.dash;
+        renderAll();
+      }
+    }
+
+    // ---- 右栏结构：属性在最上、图层/图元列表默认折叠 ----
+    {
+      const secs = [...document.querySelectorAll("#side .sec")];
+      rec("右栏属性区排在最上", secs.length >= 3 && /属性/.test(secs[0].textContent || ""),
+          secs.map(s => (s.textContent || "").trim().slice(0, 4)).join("|"));
+      const folds = [...document.querySelectorAll("#side .sec.fold")];
+      let st = {};
+      try{ st = JSON.parse(localStorage.getItem("pic.board.fold") || "{}"); }catch(e){ st = {}; }
+      rec("图层与图元列表默认折叠",
+          folds.length === 2 && folds.every(f => st[f.dataset.fold]
+              ? f.classList.contains("open") : !f.classList.contains("open")),
+          folds.map(f => f.dataset.fold + "=" + (f.classList.contains("open") ? "open" : "fold")).join(","));
+      rec("图层区不再有编组/解组按钮", !/编组|解组/.test(el("layerBar").textContent || ""));
+    }
+
+    // ---- 页面（background）属性：点空白处触发 ----
+    {
+      B.sel = []; refreshPanels();
+      await sleep(20);
+      const pb = el("propBody");
+      rec("点空白后属性区变为页面属性",
+          !!pb.querySelector("input[type=color]") && /背景色/.test(pb.textContent));
+      const bgIn = pb.querySelector("input[type=color]");
+      bgIn.value = "#102030";
+      bgIn.dispatchEvent(new Event("change", {bubbles:true}));
+      await sleep(30);
+      rec("页面背景色写入并渲染", doc.page.bg === "#102030" && /102030/i.test(svgG.innerHTML),
+          "bg=" + doc.page.bg);
+      const gcb = [...pb.querySelectorAll("input[type=checkbox]")].pop();
+      gcb.checked = true;
+      gcb.dispatchEvent(new Event("change", {bubbles:true}));
+      await sleep(30);
+      rec("页面网格可开启并绘制", doc.page.grid === true && /pggrid/.test(svgG.innerHTML),
+          "grid=" + doc.page.grid);
+      const nums = [...el("propBody").querySelectorAll("input[type=number]")];
+      const gsIn = nums[nums.length - 1];
+      gsIn.value = "48";
+      gsIn.dispatchEvent(new Event("change", {bubbles:true}));
+      await sleep(30);
+      rec("网格间距可改", doc.page.gridSize === 48, "gs=" + doc.page.gridSize);
+      // 宽/高互不串值（曾经的 bug：改宽度把高度也覆盖）
+      const wIn = el("propBody").querySelectorAll("input[type=number]")[0];
+      const h0 = doc.page.height;
+      wIn.value = "2400";
+      wIn.dispatchEvent(new Event("change", {bubbles:true}));
+      await sleep(30);
+      rec("改宽度不影响高度", doc.page.width === 2400 && doc.page.height === h0,
+          doc.page.width + "×" + doc.page.height);
+      doc.page.grid = false; doc.page.bg = "#ffffff";
+      doc.page.width = 1920; doc.page.height = 960;
+      renderAll(); refreshPanels();
+    }
+
+    // ---- 全部图元：右键添加到常用图形（持久化到左栏） ----
+    {
+      openPicker();
+      await sleep(40);
+      const item = [...document.querySelectorAll("#pickerBody .pitem")].find(x => x.dataset.kind === "Pie");
+      rec("图元面板里有扇形可加", !!item);
+      if(item){
+        item.oncontextmenu({preventDefault(){}, clientX: 300, clientY: 300});
+        await sleep(40);
+        const mi = [...ctxMenu.querySelectorAll(".mi")].find(x => /添加到常用/.test(x.textContent));
+        rec("全部图元右键有「添加到常用图形」", !!mi);
+        rec("图元右键只有这一项（左键即直接用）",
+            ctxMenu.querySelectorAll(".mi").length === 1,
+            "items=" + [...ctxMenu.querySelectorAll(".mi")].map(x => x.textContent).join("/"));
+        if(mi){
+          mi.click();
+          await sleep(60);
+          const inBar = [...document.querySelectorAll("#tools .tool")].some(b => b.dataset.tool === "Pie");
+          rec("加到常用后左栏出现该图元", inBar && QUICK().indexOf("Pie") >= 0);
+          rec("常用栏持久化到 localStorage",
+              (localStorage.getItem("pic.board.quick") || "").indexOf("Pie") >= 0);
+          const barBtn = [...document.querySelectorAll("#tools .tool")].find(b => b.dataset.tool === "Pie");
+          barBtn.oncontextmenu({preventDefault(){}, clientX: 300, clientY: 300});
+          await sleep(40);
+          const rm = [...ctxMenu.querySelectorAll(".mi")].find(x => /从常用移除/.test(x.textContent));
+          if(rm){ rm.click(); await sleep(60); }
+          rec("左栏右键可从常用移除",
+              QUICK().indexOf("Pie") < 0 &&
+              ![...document.querySelectorAll("#tools .tool")].some(b => b.dataset.tool === "Pie"));
+        }
+      }
+      hideCtx();
+      el("picker").classList.remove("show");
+      setTool("select");
+    }
+
+    // ---- 右键「置于上层/置于下层」 + 图层自动拓展 ----
+    {
+      B.sel = []; refreshPanels();
+      setTool("Rect");
+      await dragOnBoard(doc.bx + 1400, doc.by + 400, doc.bx + 1500, doc.by + 470);
+      setTool("Rect");
+      await dragOnBoard(doc.bx + 1430, doc.by + 430, doc.bx + 1530, doc.by + 500);
+      const a = doc.shapes[doc.shapes.length - 2], b3 = doc.shapes[doc.shapes.length - 1];
+      const p = worldToClient(doc.bx + 1490, doc.by + 460);
+      // 右键落在 b3 上：会先选中它，并把 b3 放在最上
+      board.dispatchEvent(new MouseEvent("contextmenu", {bubbles:true, cancelable:true,
+        clientX: p.x, clientY: p.y, button: 2}));
+      await sleep(40);
+      const labels = [...ctxMenu.querySelectorAll(".mi")].map(x => x.textContent);
+      rec("右键菜单有「置于上层/置于下层」",
+          labels.some(t => t === "置于上层") && labels.some(t => t === "置于下层"), labels.join("/"));
+      const down = [...ctxMenu.querySelectorAll(".mi")].find(x => x.textContent === "置于下层");
+      if(down){
+        down.click();
+        await sleep(60);
+        rec("置于下层改变了层序", doc.shapes.indexOf(b3) < doc.shapes.indexOf(a),
+            doc.shapes.indexOf(b3) + " < " + doc.shapes.indexOf(a));
+      }
+      // 图元引用了不存在的图层时自动补建
+      const s2 = doc.shapes[doc.shapes.length - 1];
+      s2.layer = 7;
+      const n0 = doc.layers.length;
+      refreshPanels();
+      await sleep(30);
+      rec("图层自动拓展（补建缺失图层）",
+          doc.layers.length === n0 + 1 && doc.layers.some(L => L.id === 7),
+          "layers=" + doc.layers.map(L => L.id).join(","));
+      B.sel = []; refreshPanels();
+    }
+
+    // ---- 顶栏合并与「总览」位置 ----
+    {
+      rec("顶栏已合并成一个打开入口",
+          !document.getElementById("btnImport") &&
+          /打开/.test(el("btnOpen").textContent) &&
+          /导出到/.test(el("btnExport").textContent),
+          el("btnOpen").textContent + " | " + el("btnExport").textContent);
+      const ids = [...document.querySelectorAll("#topbar .tbRight .btn")].map(b => b.id);
+      rec("「总览」在「预览」左边",
+          ids.indexOf("docSearchBtn") >= 0 && ids.indexOf("docSearchBtn") < ids.indexOf("btnPreview"),
+          ids.join(","));
+      rec("总览按钮文案是「总览」",
+          el("docSearchBtn").textContent.replace(/\s+/g, "").indexOf("总览") === 0,
+          el("docSearchBtn").textContent.trim());
+      rec("打开按钮叫「打开」且带批量提示",
+          el("btnOpen").textContent.replace(/\s+/g, "") === "打开…" &&
+          /zip|文件夹/.test(el("btnOpen").title), el("btnOpen").title);
+      // 「打开…」是个两项菜单：文件 / 文件夹
+      el("btnOpen").onclick();
+      await sleep(40);
+      const openItems = [...ctxMenu.querySelectorAll(".mi")].map(x => x.textContent);
+      rec("打开菜单有「文件」和「文件夹」两项",
+          openItems.length === 2 && /文件夹/.test(openItems[1] || ""), openItems.join("/"));
+      hideCtx();
+      // 批量导入接口活着（拿 ir 目录扫，只要求请求成功，不关心找到几个）
+      let scanOk = false, scanTotal = -1;
+      try{
+        const h = await api("/api/health");
+        const s = await api("/api/import_scan", {method:"POST",
+          headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({path: h.docs_dir || ""})});
+        scanOk = !!s.ok; scanTotal = s.total;
+      }catch(e){ scanOk = false; }
+      rec("批量导入扫描接口可用", scanOk, "total=" + scanTotal);
+    }
+
+    // ---- 快捷键 Ctrl+S / C / V / X ----
+    {
+      B.sel = []; refreshPanels();
+      setTool("Rect");
+      await dragOnBoard(doc.bx + 300, doc.by + 700, doc.bx + 380, doc.by + 760);
+      B.sel = [{d: di, i: doc.shapes.length - 1}];
+      refreshPanels();
+      const n0 = doc.shapes.length;
+      window.dispatchEvent(new KeyboardEvent("keydown", {key:"c", ctrlKey:true, bubbles:true}));
+      await sleep(60);
+      rec("Ctrl+C 复制进剪贴板",
+          (localStorage.getItem("pic.board.clip") || "").indexOf("kind") >= 0, "");
+      window.dispatchEvent(new KeyboardEvent("keydown", {key:"v", ctrlKey:true, bubbles:true}));
+      await sleep(150);
+      rec("Ctrl+V 粘贴出新图元", doc.shapes.length === n0 + 1, "n=" + doc.shapes.length);
+      window.dispatchEvent(new KeyboardEvent("keydown", {key:"x", ctrlKey:true, bubbles:true}));
+      await sleep(150);
+      rec("Ctrl+X 剪切后图元减少", doc.shapes.length === n0, "n=" + doc.shapes.length);
+      doc.dirty = true;
+      window.dispatchEvent(new KeyboardEvent("keydown", {key:"s", ctrlKey:true, bubbles:true}));
+      await sleep(500);
+      rec("Ctrl+S 保存清掉未保存标记", doc.dirty === false, "dirty=" + doc.dirty);
+      B.sel = []; refreshPanels();
+    }
+
+    // ---- 图元自动编号（text1 / text2…） ----
+    {
+      B.sel = []; refreshPanels();
+      setTool("Text");
+      await dragOnBoard(doc.bx + 120, doc.by + 820, doc.bx + 260, doc.by + 845);
+      const tx1 = doc.shapes[doc.shapes.length - 1];
+      rec("新建文本自动编号成 text1 形式",
+          !!tx1 && tx1.kind === "Text" && /^text\d+$/.test(tx1.nm || "") && tx1.text === tx1.nm,
+          tx1 ? (tx1.nm + " / " + tx1.text) : "null");
+      setTool("Text");   // 画完一次会自动回选择工具，再画要重新取工具
+      await dragOnBoard(doc.bx + 120, doc.by + 860, doc.bx + 260, doc.by + 885);
+      const tx2 = doc.shapes[doc.shapes.length - 1];
+      const num1 = parseInt(String(tx1 && tx1.nm).replace(/\D/g, ""), 10);
+      const num2 = parseInt(String(tx2 && tx2.nm).replace(/\D/g, ""), 10);
+      rec("同类型编号按顺序递增",
+          !!tx2 && tx2.nm !== tx1.nm && num2 === num1 + 1,
+          (tx1 ? tx1.nm : "?") + " → " + (tx2 ? tx2.nm : "?"));
+      // 画矩形走另一套前缀，互不干扰
+      setTool("Rect");
+      await dragOnBoard(doc.bx + 320, doc.by + 820, doc.bx + 400, doc.by + 880);
+      const rc1 = doc.shapes[doc.shapes.length - 1];
+      rec("不同图元类型各有自己的编号",
+          !!rc1 && /^rect\d+$/.test(rc1.nm || ""), rc1 ? rc1.nm : "null");
+      // 粘贴要重新编号，不能跟原件撞名
+      B.sel = [{d:di, i: doc.shapes.indexOf(tx2)}];
+      refreshPanels();
+      copySelection(false);
+      await sleep(40);
+      pasteClip();
+      await sleep(120);
+      const tx3 = doc.shapes[doc.shapes.length - 1];
+      rec("粘贴出的图元重新编号",
+          !!tx3 && /^text\d+$/.test(tx3.nm || "") && tx3.nm !== tx2.nm,
+          tx3 ? (tx2.nm + " → " + tx3.nm) : "null");
+      // 属性栏第一行就是「名称」
+      B.sel = [{d:di, i: doc.shapes.length - 1}];
+      refreshPanels();
+      await sleep(40);
+      const propLabels = [...document.querySelectorAll("#propBody .row > label")].map(x => x.textContent.trim());
+      rec("属性栏最上面有「名称」字段",
+          propLabels[0] === "名称", propLabels.slice(0, 3).join(" / "));
+      B.sel = []; setTool("select"); refreshPanels();
+    }
+
+    // ---- 用户模板库面板 ----
+    {
+      await openTplPanel();
+      await sleep(1200);
+      const dirs = document.querySelectorAll("#tplBody .tdir").length;
+      const cards = document.querySelectorAll("#tplBody .tcard").length;
+      rec("模板面板可打开", el("tplPanel").classList.contains("show"));
+      rec("模板面板按目录分级且有卡片", dirs >= 2 && cards >= 1,
+          "dirs=" + dirs + " cards=" + cards);
+      const ddels = document.querySelectorAll("#tplBody .tdir > .thd .ddel").length;
+      rec("模板目录可整个文件夹删除", ddels >= 1, "ddel=" + ddels);
+      const first = document.querySelector("#tplBody .tcard");
+      if(first){
+        const n0 = doc.shapes.length;
+        insertTemplate(first.dataset.root, first.dataset.rel);
+        await sleep(120);
+        const ins = doc.shapes[doc.shapes.length - 1];
+        rec("模板插入为 RefTemplate", doc.shapes.length === n0 + 1 &&
+            ins && ins.kind === "RefTemplate" && !!ins.template,
+            ins ? ins.template : "null");
+        doc.shapes.pop();
+        B.sel = []; renderAll(); refreshPanels();
+      }
+      closeTplPanel();
+    }
+
+    // 页面总览 / 搜索
+    await openDocPanel();
+    await sleep(150);
+    rec("页面总览能打开", el("docPanel").classList.contains("show"));
+    el("docPanelSearch").value = tmpName;
+    renderDocPanel();
+    await sleep(40);
+    const drows = document.querySelectorAll("#docPanelBody .drow");
+    rec("搜索命中目标页面", drows.length === 1 && drows[0].dataset.doc === tmpName,
+        "rows=" + drows.length);
+    const dxs = document.querySelectorAll("#docPanelBody .drow .dx");
+    rec("总览每行都有删除按钮", drows.length > 0 && dxs.length === drows.length,
+        "rows=" + drows.length + " dx=" + dxs.length);
+    el("docPanelSearch").value = "不存在的画面zzz";
+    renderDocPanel();
+    await sleep(40);
+    rec("无匹配时有空状态", document.querySelectorAll("#docPanelBody .drow").length === 0);
+    el("docPanelSearch").value = tmpName;
+    renderDocPanel();
+    await sleep(40);
+    document.querySelectorAll("#docPanelBody .drow")[0].click();
+    await sleep(160);
+    rec("点条目定位并关闭面板", !el("docPanel").classList.contains("show") && B.act === di,
+        "act=" + B.act + " di=" + di);
+
+    // 总览删除要走通全链路（回归：askConfirm 参数曾传错，点确定毫无反应）
+    await openDocPanel();
+    await sleep(150);
+    el("docPanelSearch").value = tmpName;
+    renderDocPanel();
+    await sleep(80);
+    const dxBtn = document.querySelector("#docPanelBody .drow .dx");
+    rec("总览每行有删除按钮", !!dxBtn);
+    if(dxBtn){
+      dxBtn.click();
+      await sleep(120);
+      rec("点×弹出删除确认", el("dlg").classList.contains("show"), el("dlgTitle").textContent);
+      el("dlgOk").click();
+      await sleep(900);
+      let onDisk = true;
+      try{ const jj = await api("/api/docs"); onDisk = (jj.docs || []).some(x => x.name === tmpName); }catch(e){}
+      rec("确认后从画布与磁盘都消失",
+          !B.docs.some(d => d.name === tmpName) && !DISK_DOCS.some(x => x.name === tmpName) && !onDisk,
+          "canvas=" + B.docs.some(d => d.name === tmpName) + " disk=" + onDisk);
+      closeDocPanel();
+    }
+
+    // 清理：先删后端文件（hard=1 真删，别在 _已删除 留垃圾）。
+    // 删两次 + 留时间，headless 虚拟时间下最后一个请求偶尔会被丢掉。
+    const delUrl = "/api/docs/" + encodeURIComponent(tmpName) + "?hard=1";
+    try{ await fetch(delUrl, {method:"DELETE"}); }catch(e){}
+    await sleep(250);
+    try{ await fetch(delUrl, {method:"DELETE"}); }catch(e){}
+    await sleep(150);
+    const k = B.docs.findIndex(d => d.name === tmpName);
+    if(k >= 0) B.docs.splice(k, 1);
+    // 上面那次删除走的是界面软删（文件进了 _已删除），这里把回收站里那份也清掉
+    try{ await fetch("/api/trash?name=" + encodeURIComponent(tmpName + ".json"), {method:"DELETE"}); }catch(e){}
+    renderAll(); refreshPanels();
+    saveLayout();
+  }catch(e){
+    rec("自检异常", false, e && e.message);
+  }
+  const div = document.createElement("div");
+  div.id = "selftest";
+  LAYOUT_WRITE = true;
+  const fails = out.filter(t => t.startsWith("FAIL")).length;
+  div.style.cssText = "position:fixed;left:0;top:0;right:0;bottom:0;z-index:99999;background:#fff;color:#111;font:16px/1.7 monospace;padding:14px;overflow:auto";
+  div.innerHTML = "<div style='font:bold 20px monospace;margin-bottom:8px'>SELFTEST " +
+    (fails ? "<span style=color:#c00>" + fails + " FAILED</span>" : "<span style=color:#080>ALL PASS</span>") + "</div>" +
+    out.map(t => "<div style='color:" + (t.startsWith("FAIL") ? "#c00" : "#080") + "'>" + t.replace(/</g, "&lt;") + "</div>").join("");
+  document.body.appendChild(div);
+  document.title = "SELFTEST " + fails + " failed";
+}
+// ==================== 样式样例页（?demo=1，内存页面，永不落盘） ====================
+if(new URLSearchParams(location.search).has("demo")){
+  setTimeout(() => {
+    const d = {name:"样式样例", bx:0, by:0, page:{width:1500, height:860},
+               layers:[{id:0, name:"图层 1"}], curLayer:0, dirty:false, shapes:[], demo:true};
+    const T = (x, y, txt, size) => d.shapes.push({kind:"Text", geom:{x, y, w:240, h:26},
+        text:txt, size:size || 14, style:{fore:"#5b6470"}, layer:0});
+    const L = (x, y, txt) => T(x, y - 13, txt, 13);
+
+    T(60, 25, "线型（edgeStyle 0-4）", 16);
+    DASH_LABEL.forEach((n, i) => {
+      const yy = 70 + i * 48;
+      d.shapes.push({kind:"Line", points:[[60, yy],[330, yy]],
+        style:{edge:"#1f2329", width:2, dash:i}, layer:0});
+      L(350, yy, n + "（" + i + "）");
+    });
+
+    T(60, 330, "填充方式（backStyle / 渐变）", 16);
+    const labelOf = {};
+    FILL_MODES.forEach(([v, n]) => labelOf[v] = n);
+    const modes = ["solid","none","h0","h1","h2","h3","h4","h5","g1","g2"];
+    modes.forEach((m, i) => {
+      const cx = 60 + (i % 5) * 120, cy = 375 + Math.floor(i / 5) * 130;
+      const st = {fill:"#dbe8fa", back:"#7ea6e0", fore:"#2d6cdf", edge:"#1f2329"};
+      setFillMode(st, m);
+      d.shapes.push({kind:"Rect", geom:{x1:cx, y1:cy, x2:cx + 90, y2:cy + 80}, style:st, layer:0});
+      L(cx, cy + 98, labelOf[m] || m);
+    });
+
+    T(760, 25, "图形", 16);
+    const figs = [
+      ["Pie", {a0:0, a1:90}], ["Chord", {a0:0, a1:180}], ["SCArc", {a0:180, a1:360}],
+      ["Ellipse", {}], ["RoundRect", {radius:14}], ["Polygon",
+        {}],
+    ];
+    figs.forEach(([k, extra], i) => {
+      const cx = 760 + (i % 3) * 210, cy = 70 + Math.floor(i / 3) * 200;
+      if(k === "Polygon"){
+        d.shapes.push({kind:"Polygon", points:[[cx, cy+100],[cx+35, cy],[cx+100, cy+30],[cx+80, cy+105],[cx+25, cy+120]],
+          style:{fill:"#e0c0ff", edge:"#400080", width:2}, layer:0});
+      }else{
+        d.shapes.push(Object.assign({kind:k, geom:{x1:cx, y1:cy, x2:cx + 130, y2:cy + 110},
+          style:{fill:"#ffe6c7", edge:"#a05000", width:2}, layer:0}, extra));
+      }
+      L(cx, cy + 132, k);
+    });
+
+    B.docs.push(d);
+    B.act = B.docs.length - 1;
+    renderAll(); refreshPanels();
+  }, 1200);
+}
+
+// ==================== 模板库面板直达（?tpl=1） ====================
+if(new URLSearchParams(location.search).has("tpl")){
+  setTimeout(openTplPanel, 900);
+}
+
+// ==================== 定点打开（?focus=页面名，供外部/截图直接定位某页） ====================
+{
+  const fq = new URLSearchParams(location.search).get("focus");
+  if(fq){
+    setTimeout(() => {
+      const i = B.docs.findIndex(d => d.name === fq);
+      if(i >= 0){ B.act = i; focusDoc(i); renderAll(); refreshPanels(); }
+      else toast("没找到页面：" + fq, true);
+    }, 1500);
+  }
+}
+
+// ==================== 直达打开存档（?doc=存档名，不存在就打开到画布上） ====================
+{
+  const dq = new URLSearchParams(location.search).get("doc");
+  if(dq){
+    setTimeout(async () => {
+      try{
+        await openDoc(dq);
+        // 页面本来就在画布上时 openDoc 会直接返回，这里补一次定位，
+        // 否则视口还停在别的卡片上，看起来像没打开。
+        const di = B.docs.findIndex(d => d.name === dq);
+        if(di >= 0){ B.act = di; focusDoc(di); renderAll(); refreshPanels(); }
+        toast("已打开存档：" + dq);
+      }
+      catch(e){ toast("打开存档失败：" + (e && e.message || e), true); }
+    }, 1400);
+  }
+}
+
+// ==================== 尺寸诊断（?diag=1） ====================
+if(new URLSearchParams(location.search).has("diag")){
+  const d = document.createElement("div");
+  d.style.cssText = "position:fixed;left:90px;top:60px;z-index:99999;background:#000e;color:#0f0;" +
+    "font:14px/1.5 monospace;padding:8px 10px;border-radius:4px;white-space:pre";
+  document.body.appendChild(d);
+  const upd = () => {
+    const side = el("side");
+    const sb = side.getBoundingClientRect();
+    const cs = getComputedStyle(side);
+    d.textContent = "inner=" + innerWidth + "x" + innerHeight + "  dpr=" + devicePixelRatio +
+      "\nscreen=" + screen.width + "x" + screen.height +
+      "\nhtmlScrollW=" + document.documentElement.scrollWidth + " bodyW=" + document.body.scrollWidth +
+      "\nside.left=" + sb.left.toFixed(0) + " right=" + sb.right.toFixed(0) + " w=" + sb.width.toFixed(0) +
+      "\nside.display=" + cs.display + " pos=" + cs.position + " z=" + cs.zIndex + " vis=" + cs.visibility +
+      "\ntopbar.right=" + el("topbar").getBoundingClientRect().right.toFixed(0) +
+      "\ntools.right=" + el("tools").getBoundingClientRect().right.toFixed(0);
+  };
+  setInterval(upd, 400);
+  upd();
+}
+
+if(new URLSearchParams(location.search).has("selftest")){
+  setTimeout(runSelfTest, 900);
+}
+if(new URLSearchParams(location.search).has("docpanel")){
+  setTimeout(openDocPanel, 800);
+}
+if(new URLSearchParams(location.search).has("selall")){
+  setTimeout(() => {
+    const d = actDoc();
+    if(d){ B.sel = d.shapes.map((s, i) => ({d:B.act, i})); renderAll(); refreshPanels(); }
+  }, 1200);
+}
+</script>
+</body>
+</html>

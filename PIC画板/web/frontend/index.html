@@ -1,0 +1,1164 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PIC 画板</title>
+<style>
+  :root{
+    --bg:#1e1f22; --panel:#26282c; --panel2:#2e3136; --line:#3a3d43;
+    --fg:#e6e6e6; --fg-dim:#9aa0a6; --accent:#4c9aff; --accent2:#2d6cdf;
+    --danger:#e5534b; --ok:#3fb950;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font:13px/1.5 "Microsoft YaHei","Segoe UI",sans-serif;
+    background:var(--bg);color:var(--fg);overflow:hidden;user-select:none}
+  #app{display:flex;height:100%}
+
+  /* 左：工具条 */
+  #tools{width:74px;background:var(--panel);border-right:1px solid var(--line);
+    display:flex;flex-direction:column;align-items:center;padding:8px 0;gap:4px;overflow-y:auto}
+  .tool{width:58px;padding:6px 2px;border-radius:6px;border:1px solid transparent;
+    background:transparent;color:var(--fg-dim);cursor:pointer;text-align:center;
+    font-size:11px;line-height:1.15}
+  .tool .ico{display:block;font-size:16px;line-height:1.4}
+  .tool:hover{background:var(--panel2);color:var(--fg)}
+  .tool.active{background:var(--accent2);color:#fff;border-color:var(--accent)}
+  .sep{width:80%;height:1px;background:var(--line);margin:4px 0}
+
+  /* 中：画布 */
+  #center{flex:1;display:flex;flex-direction:column;min-width:0}
+  #topbar{height:42px;background:var(--panel);border-bottom:1px solid var(--line);
+    display:flex;align-items:center;gap:8px;padding:0 10px;flex-shrink:0}
+  #topbar input,#topbar select{background:var(--panel2);border:1px solid var(--line);
+    color:var(--fg);border-radius:4px;padding:4px 8px;font-size:12px}
+  #topbar input{width:170px}
+  button.btn{background:var(--panel2);border:1px solid var(--line);color:var(--fg);
+    border-radius:4px;padding:5px 11px;font-size:12px;cursor:pointer}
+  button.btn:hover{background:#383b41}
+  button.btn.primary{background:var(--accent2);border-color:var(--accent)}
+  button.btn.primary:hover{background:var(--accent)}
+  button.btn:disabled{opacity:.45;cursor:not-allowed}
+  .spacer{flex:1}
+  .hint{color:var(--fg-dim);font-size:11px}
+
+  #scroller{flex:1;overflow:auto;position:relative;background:#15161a}
+  #stage{position:relative;transform-origin:0 0;background:#c0c0c0;
+    box-shadow:0 0 0 1px #000,0 8px 30px rgba(0,0,0,.6)}
+  #svgHost{position:absolute;inset:0}
+  #svgHost svg{display:block;width:100%;height:100%}
+  #overlay{position:absolute;inset:0;pointer-events:none}
+  #handles{position:absolute;inset:0}
+
+  /* 右：属性 */
+  #props{width:270px;background:var(--panel);border-left:1px solid var(--line);
+    display:flex;flex-direction:column;overflow-y:auto;flex-shrink:0}
+  .sec{border-bottom:1px solid var(--line);padding:10px}
+  .sec h3{margin:0 0 8px;font-size:12px;color:var(--fg-dim);font-weight:600;
+    text-transform:uppercase;letter-spacing:.5px}
+  .row{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+  .row label{width:76px;color:var(--fg-dim);font-size:12px;flex-shrink:0}
+  .row input,.row select{flex:1;min-width:0;background:var(--panel2);
+    border:1px solid var(--line);color:var(--fg);border-radius:4px;
+    padding:4px 6px;font-size:12px}
+  .row input[type=color]{padding:1px;height:26px;cursor:pointer}
+  .row input[type=number]{width:100%}
+  #shapeList{max-height:220px;overflow-y:auto}
+  .li{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:4px;
+    cursor:pointer;font-size:12px}
+  .li:hover{background:var(--panel2)}
+  .li.sel{background:var(--accent2)}
+  .li .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .li .d{color:var(--fg-dim);font-size:11px}
+  #status{height:26px;background:var(--panel);border-top:1px solid var(--line);
+    display:flex;align-items:center;padding:0 10px;gap:14px;font-size:11px;
+    color:var(--fg-dim);flex-shrink:0}
+  #status .ok{color:var(--ok)}
+  #status .err{color:var(--danger)}
+  #toast{position:fixed;bottom:38px;left:50%;transform:translateX(-50%);
+    background:#383b41;border:1px solid var(--line);border-radius:6px;
+    padding:8px 16px;font-size:12px;opacity:0;transition:opacity .2s;
+    pointer-events:none;z-index:99;max-width:70vw}
+  /* 右键上下文菜单 */
+  #ctxMenu{position:fixed;display:none;z-index:100;min-width:150px;background:var(--panel);
+    border:1px solid var(--line);border-radius:8px;padding:4px;box-shadow:0 8px 24px #0009}
+  #ctxMenu .mi{padding:6px 12px;font-size:12px;border-radius:5px;cursor:pointer;color:var(--text);white-space:nowrap}
+  #ctxMenu .mi:hover{background:var(--accent);color:#fff}
+  #ctxMenu .mi.dis{opacity:.4;pointer-events:none}
+  #ctxMenu .sep{height:1px;background:var(--line);margin:4px 6px}
+  #toast.show{opacity:1}
+  #toast.err{border-color:var(--danger);color:#ffb4b0}
+  .empty{color:var(--fg-dim);text-align:center;padding:18px 0;font-size:12px}
+  .li.multi{background:#3a4a63}
+  #layerBar{display:flex;flex-direction:column;gap:3px}
+  .layer{display:flex;align-items:center;gap:6px;padding:3px 6px;border-radius:4px;
+    cursor:pointer;font-size:12px;color:var(--fg-dim)}
+  .layer:hover{background:var(--panel2)}
+  .layer.cur{background:var(--accent2);color:#fff}
+  .layer .eye{width:16px;text-align:center;opacity:.85}
+  .layer .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  button.btn.mini{padding:3px 9px;font-size:11px}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="tools"></aside>
+
+  <main id="center">
+    <div id="topbar">
+      <input id="docName" placeholder="画面名称" value="未命名">
+      <button class="btn" id="btnNew">新建</button>
+      <button class="btn" id="btnOpen">打开…</button>
+      <button class="btn" id="btnImport">导入 .pic</button>
+      <span class="spacer"></span>
+      <span class="hint" id="zoomLabel">100%</span>
+      <button class="btn" id="btnZoomOut">−</button>
+      <button class="btn" id="btnZoomIn">＋</button>
+      <button class="btn" id="btnFit">适应</button>
+      <span class="spacer"></span>
+      <button class="btn" id="btnRefresh">刷新预览</button>
+      <button class="btn primary" id="btnExport">导出 .pic</button>
+    </div>
+
+    <div id="scroller">
+      <div id="stage">
+        <div id="svgHost"></div>
+        <div id="overlay"></div>
+      </div>
+    </div>
+    <div id="status">
+      <span id="stShapes">图元 0</span>
+      <span id="stSel">未选中</span>
+      <span id="stMsg"></span>
+      <span class="spacer" style="flex:1"></span>
+      <span id="stDoc"></span>
+    </div>
+  </main>
+
+  <aside id="props">
+    <div class="sec">
+      <h3>页面</h3>
+      <div class="row"><label>标题</label><input id="pgTitle" type="text"></div>
+      <div class="row"><label>宽 × 高</label>
+        <input id="pgW" type="number" step="10">
+        <input id="pgH" type="number" step="10">
+      </div>
+    </div>
+    <div class="sec">
+      <h3>图层</h3>
+      <div id="layerBar"></div>
+      <div class="row" style="margin-top:8px;gap:4px">
+        <button class="btn mini" id="btnGroup">编组</button>
+        <button class="btn mini" id="btnUngroup">解组</button>
+      </div>
+    </div>
+    <div class="sec">
+      <h3>图元列表 <span style="font-weight:400;text-transform:none">Ctrl 点选多选</span></h3>
+      <div id="shapeList"><div class="empty">还没有图元</div></div>
+    </div>
+    <div class="sec">
+      <h3>属性</h3>
+      <div id="propBody"><div class="empty">选中一个图元</div></div>
+    </div>
+  </aside>
+</div>
+<div id="toast"></div>
+<div id="ctxMenu"></div>
+
+<script>
+"use strict";
+
+// ============ 状态 ============
+const S = {
+  page: {width: 1920, height: 960, title: ""},
+  shapes: [],
+  sel: -1,
+  tool: "select",
+  zoom: 1,
+  docName: "未命名",
+  dirty: false,
+  drag: null,     // {mode, startX, startY, orig, idx}
+  layers: [{id: 0, name: "图层 1", visible: true, locked: false}],
+  curLayer: 0,    // 新图元放入的图层
+  multi: [],      // 多选（用于编组）
+};
+
+const TOOLS = [
+  {id: "select", ico: "↖", name: "选择"},
+  {id: "Rect",     ico: "▭", name: "矩形"},
+  {id: "RoundRect",ico: "▢", name: "圆角"},
+  {id: "Ellipse",  ico: "◯", name: "椭圆"},
+  {id: "Line",     ico: "╱", name: "直线"},
+  {id: "PolyLine", ico: "⌇", name: "折线"},
+  {id: "Polygon",  ico: "⬠", name: "多边形"},
+  {id: "Text",     ico: "T", name: "文本"},
+  {id: "DataLink", ico: "◫", name: "位号"},
+  {id: "Bar",      ico: "▮", name: "棒图"},
+  {id: "Pipe",     ico: "⌐", name: "管道"},
+  {id: "Chord",    ico: "◗", name: "弓形"},
+  {id: "SCArc",    ico: "◜", name: "圆弧"},
+  {id: "Table",    ico: "▦", name: "表格"},
+  {id: "RefTemplate", ico: "◎", name: "位号面板"},
+  {id: "Panel",    ico: "▥", name: "面板"},
+  {id: "Button",   ico: "⏺", name: "按钮"},
+  {id: "AlmIcon",  ico: "⚠", name: "报警"},
+];
+
+//: render.py 不绘制这些类型（预览里看不到，但 VisualField 能显示）
+const NO_PREVIEW = new Set(["Plate", "Table", "Symbol"]);
+
+//: 这些类型只有 posX/posY，没有 startX/endX（符号库引用型）
+const POS_ONLY = new Set(["Plate", "Symbol"]);
+
+//: RefTemplate 可用模板缓存（从后端 /api/templates 加载）
+let TPL_CACHE = [];
+
+async function loadTemplates(){
+  try{
+    const r = await fetch("/api/templates?q=" + encodeURIComponent("位号面板"));
+    const j = await r.json();
+    TPL_CACHE = j.templates || [];
+    if(!TPL_CACHE.length){
+      const r2 = await fetch("/api/templates");
+      const j2 = await r2.json();
+      TPL_CACHE = j2.templates || [];
+    }
+  }catch(e){
+    TPL_CACHE = [];
+  }
+}
+
+const DEFAULTS = {
+  Rect:      {style: {fill: "#d0e8ff", edge: "#004080"}},
+  RoundRect: {style: {fill: "#ffe0c0", edge: "#804000"}, radius: 12},
+  Ellipse:   {style: {fill: "#c0ffc0", edge: "#006000"}},
+  Line:      {style: {edge: "#000000", width: 2}},
+  PolyLine:  {style: {edge: "#a00000", width: 3}},
+  Polygon:   {style: {fill: "#e0c0ff", edge: "#400080"}},
+  Text:      {text: "文本", size: 20, style: {fore: "#000080"}},
+  DataLink:  {text: "PI0001", tag: "PI0001.PV", style: {edge: "#808080"}},
+  Bar:       {tag: "AI0001.PV", style: {fill: "#00c000", edge: "#004000"}},
+  Pipe:      {style: {back: "#b0b0b0", width: 12}},
+  Chord:     {style: {fill: "#ffe0e0", edge: "#800000"}},
+  SCArc:     {style: {edge: "#008080"}},
+  Plate:     {caption: "区域", style: {fill: "#f0f0f0", edge: "#606060"}},
+  Panel:     {caption: "面板", style: {fill: "#ffffff", edge: "#808080"}},
+  Button:    {caption: "按钮"},
+  AlmIcon:   {tag: "TI0001.HH"},
+  Table:     {rows: 4, cols: 3, style: {edge: "#000000", inline: "#808080"}},
+  RefTemplate: {template: "", bind: {}, scale: 1},
+};
+
+// ============ DOM ============
+const $ = (id) => document.getElementById(id);
+const stage = $("stage"), svgHost = $("svgHost"), overlay = $("overlay");
+const scroller = $("scroller");
+
+// ============ 工具条 ============
+TOOLS.forEach(t => {
+  const b = document.createElement("button");
+  b.className = "tool" + (t.id === "select" ? " active" : "");
+  b.dataset.tool = t.id;
+  b.innerHTML = `<span class="ico">${t.ico}</span>${t.name}`;
+  b.onclick = () => setTool(t.id);
+  $("tools").appendChild(b);
+});
+function setTool(id){
+  S.tool = id;
+  document.querySelectorAll(".tool").forEach(b =>
+    b.classList.toggle("active", b.dataset.tool === id));
+  stage.style.cursor = id === "select" ? "default" : "crosshair";
+}
+
+// ============ 坐标换算 ============
+function clientToCanvas(ev){
+  const r = stage.getBoundingClientRect();
+  return {
+    x: Math.round((ev.clientX - r.left) / S.zoom),
+    y: Math.round((ev.clientY - r.top) / S.zoom),
+  };
+}
+
+// ============ 画布尺寸 / 缩放 ============
+function applyZoom(){
+  stage.style.width = S.page.width + "px";
+  stage.style.height = S.page.height + "px";
+  stage.style.transform = `scale(${S.zoom})`;
+  stage.style.transformOrigin = "0 0";
+  // transform 不影响布局尺寸，外层需要占位
+  scroller.firstElementChild.style.marginRight = "0";
+  $("zoomLabel").textContent = Math.round(S.zoom * 100) + "%";
+}
+function fitZoom(){
+  const pad = 40;
+  const w = scroller.clientWidth - pad, h = scroller.clientHeight - pad;
+  S.zoom = Math.min(w / S.page.width, h / S.page.height, 2);
+  applyZoom();
+}
+
+// ============ 渲染预览（后端 SVG） ============
+let renderTimer = null;
+function scheduleRender(delay=250){
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(renderPreview, delay);
+}
+async function renderPreview(){
+  setMsg("渲染中…");
+  try{
+    const r = await fetch(`/api/docs/${encodeURIComponent(S.docName)}/preview`, {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(visiblePayload()),
+    });
+    if(!r.ok) throw new Error(await r.text());
+    const j = await r.json();
+    svgHost.innerHTML = j.svg;
+    setMsg(`预览 ${j.pic_size} B`, "ok");
+    drawHandles();
+  }catch(e){
+    setMsg("渲染失败: " + e.message, "err");
+  }
+}
+
+function docPayload(){
+  // 隐藏图层不送后端：预览只显示可见图层。
+  // 但**导出时必须送全量**，否则隐藏图层的数据会在 .pic 里丢失。
+  return {version: 1, name: S.docName, page: S.page, shapes: S.shapes};
+}
+
+function visiblePayload(){
+  const hidden = new Set(S.layers.filter(l => !l.visible).map(l => l.id));
+  if(!hidden.size) return docPayload();
+  const d = docPayload();
+  d.shapes = S.shapes.filter(s => !hidden.has(s.layer || 0));
+  return d;
+}
+
+// ============ 选中框 / 手柄 ============
+function shapeBBox(el){
+  if(el.points && el.points.length){
+    const xs = el.points.map(p => p[0]), ys = el.points.map(p => p[1]);
+    return {x1: Math.min(...xs), y1: Math.min(...ys),
+            x2: Math.max(...xs), y2: Math.max(...ys)};
+  }
+  const g = el.geom || {};
+  if("x1" in g) return {x1: g.x1, y1: g.y1, x2: g.x2, y2: g.y2};
+  const x = g.x || 0, y = g.y || 0;
+  // 符号库引用型没有宽高信息，给个占位框便于选中/拖动
+  if(el.kind === "RefTemplate") return {x1: x, y1: y, x2: x + 120, y2: y + 60};
+  if(el.kind === "Plate") return {x1: x, y1: y, x2: x + 80, y2: y + 80};
+  return {x1: x, y1: y, x2: x + (g.w || 200), y2: y + (g.h || 40)};
+}
+
+function drawHandles(){
+  overlay.innerHTML = "";
+  // 吸附端点标记：连接线已吸附的端点画橙色小圆点
+  for(const el of allShapes()){
+    if(!isConnector(el) || !el.attach || !el.points) continue;
+    const last = el.points.length - 1;
+    [0, last].forEach(i => {
+      if(!el.attach[i]) return;
+      const p = el.points[i];
+      const d = document.createElement("div");
+      d.style.cssText = `position:absolute;left:${p[0]-3}px;top:${p[1]-3}px;
+        width:6px;height:6px;background:#ff8c00;border:1px solid #fff;border-radius:50%;pointer-events:none`;
+      overlay.appendChild(d);
+    });
+  }
+  // 绘制中的吸附提示：目标容器虚线框
+  if(SNAP_HINT){
+    const t = findByUid(SNAP_HINT.ref);
+    if(t){
+      const b = shapeBBox(t);
+      const d = document.createElement("div");
+      d.style.cssText = `position:absolute;left:${b.x1}px;top:${b.y1}px;
+        width:${b.x2-b.x1}px;height:${b.y2-b.y1}px;
+        border:1.5px dashed #ff8c00;pointer-events:none`;
+      overlay.appendChild(d);
+    }
+  }
+  if(S.sel < 0 || S.sel >= S.shapes.length) return;
+  const b = shapeBBox(S.shapes[S.sel]);
+  const d = document.createElement("div");
+  d.style.cssText = `position:absolute;left:${b.x1}px;top:${b.y1}px;
+    width:${b.x2-b.x1}px;height:${b.y2-b.y1}px;
+    border:1.5px dashed #4c9aff;pointer-events:none`;
+  overlay.appendChild(d);
+  [[b.x1,b.y1],[b.x2,b.y1],[b.x2,b.y2],[b.x1,b.y2]].forEach(([x,y])=>{
+    const h = document.createElement("div");
+    h.style.cssText = `position:absolute;left:${x-4}px;top:${y-4}px;
+      width:8px;height:8px;background:#4c9aff;border:1px solid #fff;border-radius:1px`;
+    overlay.appendChild(h);
+  });
+}
+
+// ============ 交互 ============
+let drawStart = null, draftEl = null;
+
+stage.addEventListener("mousedown", (ev) => {
+  if(ev.button !== 0) return;
+  const p = clientToCanvas(ev);
+  if(S.tool === "select"){
+    const idx = hitTest(p.x, p.y);
+    select(idx);
+    if(idx >= 0){
+      // 自由拖动连接线 = 手动摆线：解除吸附，否则 sync 会把端点拉回去
+      if(isConnector(S.shapes[idx])) S.shapes[idx].attach = null;
+      S.drag = {mode: "move", startX: p.x, startY: p.y,
+                orig: JSON.parse(JSON.stringify(S.shapes[idx])), idx};
+    }
+    return;
+  }
+  // 绘制
+  const el = newShape(S.tool, p, p);
+  if(!el.uid) el.uid = "u" + (S.uidSeq = (S.uidSeq || 0) + 1);
+  let sp = p;
+  if(isConnector(el)){
+    // 起点吸附：落在容器上/贴边时吸住并记录锚点
+    const t0 = findAttach(p.x, p.y, el.uid);
+    if(t0){ sp = {x: t0.px, y: t0.py}; el.points[0] = [t0.px, t0.py]; }
+    el.attach = [t0 ? {ref: t0.ref, u: t0.u, v: t0.v} : null, null];
+  }
+  drawStart = sp;
+  draftEl = el;
+  S.shapes.push(el);
+  S.sel = S.shapes.length - 1;
+  S.drag = {mode: "draw", startX: sp.x, startY: sp.y, idx: S.sel};
+  drawHandles();
+});
+
+window.addEventListener("mousemove", (ev) => {
+  if(!S.drag) return;
+  const p = clientToCanvas(ev);
+  const el = S.shapes[S.drag.idx];
+  if(!el) return;
+  if(S.drag.mode === "draw"){
+    if(isConnector(el)){
+      // 终点实时吸附 + 提示；锚点随最新位置更新
+      const t = findAttach(p.x, p.y, el.uid);
+      SNAP_HINT = t;
+      resizeTo(el, S.drag.startX, S.drag.startY,
+               t ? t.px : p.x, t ? t.py : p.y);
+      el.attach[1] = t ? {ref: t.ref, u: t.u, v: t.v} : null;
+    }else{
+      SNAP_HINT = null;
+      resizeTo(el, S.drag.startX, S.drag.startY, p.x, p.y);
+    }
+  }else if(S.drag.mode === "move"){
+    const dx = p.x - S.drag.startX, dy = p.y - S.drag.startY;
+    moveShape(el, S.drag.orig, dx, dy);
+    syncAttachments();   // 容器动，吸附的线跟着动
+  }
+  drawHandles();
+});
+
+window.addEventListener("mouseup", () => {
+  if(!S.drag) return;
+  const el = S.shapes[S.drag.idx];
+  if(S.drag.mode === "draw" && el){
+    const b = shapeBBox(el);
+    if(Math.abs(b.x2-b.x1) < 3 && Math.abs(b.y2-b.y1) < 3){
+      // 单击未拖动 -> 给个默认尺寸
+      resizeTo(el, S.drag.startX, S.drag.startY,
+               S.drag.startX + 160, S.drag.startY + 90);
+    }
+    if(isConnector(el) && el.points){
+      // 收尾：按最终端点位置确定吸附（含单击默认尺寸的情况）
+      const last = el.points.length - 1;
+      el.attach = [0, last].map(i => {
+        const t = findAttach(el.points[i][0], el.points[i][1], el.uid);
+        return t ? {ref: t.ref, u: t.u, v: t.v} : null;
+      });
+    }
+    setTool("select");
+    select(S.drag.idx);
+  }
+  SNAP_HINT = null;
+  S.drag = null;
+  syncAttachments();
+  refreshList(); syncProps();
+  scheduleRender(120);
+});
+
+/* ---------- 右键上下文菜单 ---------- */
+const ctxMenu = document.getElementById("ctxMenu");
+function hideCtx(){ ctxMenu.style.display = "none"; }
+function ctxRedraw(){ refreshList(); syncProps(); drawHandles(); updateStatus(); }
+function showCtx(cx, cy, items){
+  ctxMenu.innerHTML = "";
+  items.forEach(it => {
+    if(it === "-"){ const d = document.createElement("div"); d.className = "sep"; ctxMenu.appendChild(d); return; }
+    const d = document.createElement("div");
+    d.className = "mi" + (it.dis ? " dis" : "");
+    d.textContent = it.label;
+    d.addEventListener("mousedown", ev => ev.stopPropagation());
+    d.addEventListener("click", ev => { ev.stopPropagation(); hideCtx(); it.fn(); });
+    ctxMenu.appendChild(d);
+  });
+  ctxMenu.style.display = "block";
+  const r = ctxMenu.getBoundingClientRect();
+  ctxMenu.style.left = Math.max(4, Math.min(cx, innerWidth - r.width - 6)) + "px";
+  ctxMenu.style.top = Math.max(4, Math.min(cy, innerHeight - r.height - 6)) + "px";
+}
+function dupGeom(g, dx, dy){
+  if(g.x1 !== undefined){ g.x1 += dx; g.y1 += dy; g.x2 += dx; g.y2 += dy; }
+  else { g.x += dx; g.y += dy; }
+}
+function duplicateShape(i){
+  const s = JSON.parse(JSON.stringify(S.shapes[i]));
+  if(s.points) s.points = s.points.map(p => [p[0] + 24, p[1] + 24]);
+  else dupGeom(s.geom, 24, 24);
+  (s.children || []).forEach(c => {
+    if(c.points) c.points = c.points.map(p => [p[0] + 24, p[1] + 24]);
+    else dupGeom(c.geom, 24, 24);
+  });
+  s.uid = "u" + (S.uidSeq = (S.uidSeq || 0) + 1);   // 副本新 uid：吸附引用仍指向原容器
+  s.attach = null;                                 // 副本不继承吸附，避免双线同随
+  S.shapes.push(s); S.sel = S.shapes.length - 1; S.multi = [S.sel];
+  ctxRedraw(); scheduleRender(120); toast("已复制一个（偏移 24px）");
+}
+function reorderShape(i, toFront){
+  const [s] = S.shapes.splice(i, 1);
+  if(toFront) S.shapes.push(s); else S.shapes.unshift(s);
+  S.sel = toFront ? S.shapes.length - 1 : 0; S.multi = [S.sel];
+  ctxRedraw(); scheduleRender(120);
+}
+stage.addEventListener("contextmenu", ev => {
+  ev.preventDefault();
+  const p = clientToCanvas(ev); const i = hitTest(p.x, p.y);
+  if(i >= 0){
+    if(!S.multi.includes(i)){ S.sel = i; S.multi = [i]; } else S.sel = i;
+    ctxRedraw();
+    const s = S.shapes[i];
+    showCtx(ev.clientX, ev.clientY, [
+      {label: "复制一个（偏移 24px）", fn: () => duplicateShape(i)},
+      {label: "删除", fn: () => { S.shapes.splice(i, 1); S.sel = -1; S.multi = []; syncAttachments(); ctxRedraw(); scheduleRender(120); }},
+      "-",
+      {label: "解除吸附", dis: !(isConnector(s) && s.attach && (s.attach[0] || s.attach[1])),
+       fn: () => { s.attach = [null, null]; ctxRedraw(); scheduleRender(120); toast("已解除吸附，恢复自由线"); }},
+      {label: "编组", dis: S.multi.length < 2, fn: groupSelected},
+      {label: "解组", dis: s.kind !== "Group", fn: ungroupSelected},
+      "-",
+      {label: "置顶", fn: () => reorderShape(i, true)},
+      {label: "置底", fn: () => reorderShape(i, false)},
+    ]);
+  } else {
+    S.sel = -1; S.multi = []; ctxRedraw();
+    showCtx(ev.clientX, ev.clientY, [
+      {label: "全选", fn: () => { S.multi = S.shapes.map((_, k) => k); S.sel = S.shapes.length - 1; ctxRedraw(); }},
+      {label: "适应窗口", fn: fitZoom},
+      {label: "刷新预览", fn: () => renderPreview()},
+    ]);
+  }
+});
+document.addEventListener("mousedown", ev => { if(!ctxMenu.contains(ev.target)) hideCtx(); }, true);
+window.addEventListener("keydown", ev => { if(ev.key === "Escape") hideCtx(); });
+window.addEventListener("resize", hideCtx);
+scroller.addEventListener("scroll", hideCtx);
+
+window.addEventListener("keydown", (ev) => {
+  if(ev.target.tagName === "INPUT" || ev.target.tagName === "SELECT") return;
+  if((ev.key === "Delete" || ev.key === "Backspace") && S.sel >= 0){
+    S.shapes.splice(S.sel, 1);
+    S.sel = -1; syncAttachments(); drawHandles(); refreshList(); syncProps();
+    scheduleRender(80);
+    ev.preventDefault();
+  }
+  if(ev.key === "Escape"){ select(-1); setTool("select"); }
+});
+
+function newShape(kind, p1, p2){
+  const d = DEFAULTS[kind] || {};
+  // points 必须为 null 而非 []：空数组在 JS 里是 truthy，会让
+  // resizeTo/moveShape/属性面板误把矩形类图元当折线类处理，
+  // 导致新画的矩形/椭圆等拖不动、改不了尺寸（geom 永远不更新）。
+  const el = {
+    kind, geom: {}, points: null, style: JSON.parse(JSON.stringify(d.style || {})),
+    text: d.text || "", caption: d.caption || "", tag: d.tag || "",
+    radius: d.radius, size: d.size, layer: S.curLayer,
+    rows: d.rows, cols: d.cols,
+  };
+  if(POS_ONLY.has(kind) || kind === "RefTemplate"){
+    el.geom = {x: p1.x, y: p1.y};
+  }else if(["Line","PolyLine","Polygon","Pipe"].includes(kind)){
+    el.points = [[p1.x, p1.y], [p2.x, p2.y]];
+  }else if(kind === "Text"){
+    el.geom = {x: p1.x, y: p1.y, w: 200, h: 30};
+  }else{
+    el.geom = {x1: p1.x, y1: p1.y, x2: p2.x, y2: p2.y};
+  }
+  return el;
+}
+
+function resizeTo(el, x1, y1, x2, y2){
+  if(el.points){
+    el.points[1] = [x2, y2];
+    // 多边形：给个 5 边形近似，便于起步后手工调整
+    if(el.kind === "Polygon" && el.points.length === 2){
+      el.points = [[x1,y1],[x2,y1],[x2,y2],[Math.round((x1+x2)/2), y2+Math.round((y2-y1)*0.25)],[x1,y2]];
+    }
+  }else if(el.kind === "Text"){
+    el.geom.x = x1; el.geom.y = y1;
+    el.geom.w = Math.max(40, x2-x1); el.geom.h = Math.max(20, y2-y1);
+  }else{
+    el.geom = {x1, y1, x2, y2};
+  }
+}
+
+function moveShape(el, orig, dx, dy){
+  const isY = (k) => k[0] === "y" || k === "cy" || k === "ry" || k === "top" || k === "bottom";
+  if(el.kind === "Group" && el.children){
+    // 编组整体移动：包围盒与全部子图元一起平移（子图元递归）
+    el.geom = {};
+    for(const k in orig.geom) el.geom[k] = orig.geom[k] + (isY(k) ? dy : dx);
+    (el.children || []).forEach((c, i) => {
+      const co = (orig.children || [])[i];
+      if(co) moveShape(c, co, dx, dy);
+    });
+    return;
+  }
+  if(el.points){
+    el.points = orig.points.map(([x,y]) => [x+dx, y+dy]);
+  }else{
+    el.geom = {};
+    for(const k in orig.geom) el.geom[k] = orig.geom[k] + (isY(k) ? dy : dx);
+  }
+  if(el.kind === "Polygon" && orig.points && orig.points.length > 2){
+    el.points = orig.points.map(([x,y]) => [x+dx, y+dy]);
+  }
+}
+
+// ============ 连接线吸附 ============
+// 开放连接线（Line/PolyLine/Pipe）的端点可吸附到容器图元上：
+// 锚点用「容器包围盒内的归一化坐标 (u,v)」记录，容器移动/缩放时
+// syncAttachments() 按当前包围盒重算端点，线即自动跟随，无需手动调整。
+// 吸附关系只存在编辑器文档（ir/*.json）里，导出 .pic 时后端忽略这些字段。
+const CONNECTOR_KINDS = ["Line", "PolyLine", "Pipe"];
+const SNAP_PX = 10;          // 画线时端点距容器边缘多近算吸附
+const INFER_PX = 4;          // 导入推断时端点贴边的容差
+let SNAP_HINT = null;        // 绘制中的吸附提示目标
+
+function isConnector(el){ return CONNECTOR_KINDS.includes(el.kind); }
+
+function* allShapes(list){
+  for(const el of (list || S.shapes)){
+    yield el;
+    if(el.children) yield* allShapes(el.children);
+  }
+}
+function ensureUids(){
+  for(const el of allShapes()){
+    if(!el.uid) el.uid = "u" + (S.uidSeq = (S.uidSeq || 0) + 1);
+  }
+}
+function findByUid(uid){
+  if(!uid) return null;
+  for(const el of allShapes()) if(el.uid === uid) return el;
+  return null;
+}
+function shapeName(el){ return el.name || el.kind; }
+
+// 找 (x,y) 处可吸附的容器：内部直接吸，边缘外 SNAP_PX 内投影到边。
+// 返回 {uid,u,v,px,py}；excludeUid 用于排除连接线自身。
+function findAttach(x, y, excludeUid, tol){
+  tol = tol === undefined ? SNAP_PX : tol;
+  let best = null;
+  const cands = [...allShapes()].reverse();   // 后画的在上层，优先
+  for(const el of cands){
+    if(el.uid === excludeUid || isConnector(el) || el.kind === "Polygon") continue;
+    const b = shapeBBox(el);
+    const w = b.x2 - b.x1, h = b.y2 - b.y1;
+    if(w <= 0 || h <= 0) continue;
+    const inside = x >= b.x1 - tol && x <= b.x2 + tol &&
+                   y >= b.y1 - tol && y <= b.y2 + tol;
+    const cx = Math.max(b.x1, Math.min(b.x2, x));
+    const cy = Math.max(b.y1, Math.min(b.y2, y));
+    const d = inside ? 0 : Math.hypot(x - cx, y - cy);
+    if(d > tol) continue;
+    const px = inside ? x : cx, py = inside ? y : cy;
+    if(!best || d < best.d){
+      best = {d, uid: el.uid, px, py,
+              u: (px - b.x1) / w, v: (py - b.y1) / h};
+    }
+    if(d === 0) break;
+  }
+  if(!best) return null;
+  return {ref: best.uid, u: best.u, v: best.v, px: best.px, py: best.py};
+}
+
+// 容器几何变化后，重算所有吸附端点（移动/缩放都跟随）
+function syncAttachments(){
+  for(const el of allShapes()){
+    if(!isConnector(el) || !el.attach || !el.points) continue;
+    const last = el.points.length - 1;
+    [0, last].forEach(i => {
+      const a = el.attach[i];
+      if(!a) return;
+      const t = findByUid(a.ref);
+      if(!t){ el.attach[i] = null; return; }
+      const b = shapeBBox(t);
+      const w = (b.x2 - b.x1) || 1, h = (b.y2 - b.y1) || 1;
+      el.points[i] = [Math.round(b.x1 + a.u * w), Math.round(b.y1 + a.v * h)];
+    });
+  }
+}
+
+// 导入/打开旧文档时按端点位置推断吸附（贴边或落在容器内）
+function inferAttachments(el){
+  if(!isConnector(el) || !el.points || el.points.length < 2) return;
+  const last = el.points.length - 1;
+  el.attach = [0, last].map(i => {
+    const p = el.points[i];
+    const t = findAttach(p[0], p[1], el.uid, INFER_PX);
+    return t ? {ref: t.ref, u: t.u, v: t.v} : null;
+  });
+}
+function prepareDoc(){
+  ensureUids();
+  for(const el of allShapes()) if(isConnector(el) && !el.attach) inferAttachments(el);
+}
+
+function hitTest(x, y){
+  // 逆序：后画的在上层
+  for(let i = S.shapes.length - 1; i >= 0; i--){
+    const b = shapeBBox(S.shapes[i]);
+    if(x >= b.x1-4 && x <= b.x2+4 && y >= b.y1-4 && y <= b.y2+4) return i;
+  }
+  return -1;
+}
+
+// ============ 选中 / 列表 / 属性 ============
+function select(i){
+  S.sel = i;
+  document.querySelectorAll(".li").forEach((n,k) =>
+    n.classList.toggle("sel", k === i));
+  drawHandles();
+  syncProps();
+  updateStatus();
+}
+
+function refreshList(){
+  const host = $("shapeList");
+  if(!S.shapes.length){
+    host.innerHTML = '<div class="empty">还没有图元</div>';
+    renderLayerBar();
+    return;
+  }
+  host.innerHTML = "";
+  // 按图层倒序显示（上层在前），同层按绘制顺序倒序
+  const order = S.shapes.map((el, i) => ({el, i}));
+  order.sort((a, b) => (b.el.layer||0) - (a.el.layer||0) || b.i - a.i);
+  order.forEach(({el, i}) => {
+    const d = document.createElement("div");
+    d.className = "li" + (i === S.sel ? " sel" : "")
+                    + (S.multi.includes(i) ? " multi" : "");
+    const label = el.text || el.caption || el.tag || "";
+    const warn = NO_PREVIEW.has(el.kind) ? ' <span title="render.py 不预览此类型">⚠</span>' : '';
+    d.innerHTML = `<span class="d">${i+1}</span><span class="t">${el.kind}
+      ${label ? "· " + label : ""}${warn}</span>`;
+    d.onclick = (ev) => {
+      if(ev.ctrlKey || ev.shiftKey){
+        const k = S.multi.indexOf(i);
+        if(k >= 0) S.multi.splice(k, 1); else S.multi.push(i);
+        refreshList(); updateStatus();
+        return;
+      }
+      S.multi = [];
+      select(i);
+    };
+    host.appendChild(d);
+  });
+  renderLayerBar();
+}
+
+function renderLayerBar(){
+  const host = $("layerBar");
+  if(!host) return;
+  host.innerHTML = "";
+  S.layers.forEach(L => {
+    const b = document.createElement("div");
+    b.className = "layer" + (L.id === S.curLayer ? " cur" : "");
+    b.innerHTML = `<span class="eye" title="显示/隐藏">${L.visible?"👁":"—"}</span>
+                   <span class="nm">${L.name}</span>`;
+    b.onclick = () => { S.curLayer = L.id; renderLayerBar(); };
+    b.querySelector(".eye").onclick = (ev) => {
+      ev.stopPropagation();
+      L.visible = !L.visible;
+      renderLayerBar(); scheduleRender(100);
+    };
+    host.appendChild(b);
+  });
+  const add = document.createElement("button");
+  add.className = "btn mini";
+  add.textContent = "＋图层";
+  add.onclick = () => {
+    const id = Math.max(0, ...S.layers.map(l => l.id)) + 1;
+    S.layers.push({id, name: "图层 " + (id+1), visible: true, locked: false});
+    S.curLayer = id;
+    renderLayerBar();
+  };
+  host.appendChild(add);
+}
+
+// ---- 编组 ----
+function groupSelected(){
+  if(S.multi.length < 2){ toast("先按 Ctrl 点选至少 2 个图元", true); return; }
+  const idxs = [...S.multi].sort((a,b)=>a-b);
+  const kids = idxs.map(i => S.shapes[i]);
+  const box = kids.map(shapeBBox);
+  const x1 = Math.min(...box.map(b=>b.x1)), y1 = Math.min(...box.map(b=>b.y1));
+  const x2 = Math.max(...box.map(b=>b.x2)), y2 = Math.max(...box.map(b=>b.y2));
+  const grp = {kind: "Group", geom: {x1, y1, x2, y2}, points: null,
+               style: {}, children: kids, layer: S.curLayer};
+  grp.uid = "u" + (S.uidSeq = (S.uidSeq || 0) + 1);
+  // 子图元从顶层移除，收进 Group
+  S.shapes = S.shapes.filter((_, i) => !idxs.includes(i));
+  S.shapes.push(grp);
+  S.multi = []; S.sel = S.shapes.length - 1;
+  refreshList(); syncProps(); drawHandles();
+  scheduleRender(120);
+  toast(`已编组 ${kids.length} 个图元`);
+}
+
+function ungroupSelected(){
+  if(S.sel < 0) return;
+  const el = S.shapes[S.sel];
+  if(el.kind !== "Group" || !el.children){ toast("选中的不是编组", true); return; }
+  const kids = el.children;
+  S.shapes.splice(S.sel, 1);
+  kids.forEach(k => S.shapes.push(k));
+  S.sel = -1;
+  refreshList(); syncProps(); drawHandles();
+  scheduleRender(120);
+  toast(`已解组 ${kids.length} 个图元`);
+}
+
+function syncProps(){
+  const body = $("propBody");
+  if(S.sel < 0 || S.sel >= S.shapes.length){
+    body.innerHTML = '<div class="empty">选中一个图元</div>';
+    return;
+  }
+  const el = S.shapes[S.sel];
+  const b = shapeBBox(el);
+  const hasText = ["Text","DataLink","Plate","Panel","Button"].includes(el.kind);
+  const hasTag = ["DataLink","Bar","AlmIcon"].includes(el.kind);
+  const hasPoints = !!el.points;
+
+  body.innerHTML = "";
+  const add = (html) => {
+    const d = document.createElement("div");
+    d.innerHTML = html;
+    body.appendChild(d.firstElementChild || d);
+    return d;
+  };
+  const row = (label, inputHtml, onInput) => {
+    const d = document.createElement("div");
+    d.className = "row";
+    d.innerHTML = `<label>${label}</label>${inputHtml}`;
+    body.appendChild(d);
+    const inp = d.querySelector("input,select");
+    if(inp && onInput) inp.addEventListener("input", onInput);
+    return inp;
+  };
+
+  row("X", `<input type="number" value="${b.x1}">`, e => shiftTo(el, +e.target.value, b.y1));
+  row("Y", `<input type="number" value="${b.y1}">`, e => shiftTo(el, b.x1, +e.target.value));
+  row("宽", `<input type="number" value="${b.x2-b.x1}">`, e => setSize(el, +e.target.value, b.y2-b.y1));
+  row("高", `<input type="number" value="${b.y2-b.y1}">`, e => setSize(el, b.x2-b.x1, +e.target.value));
+
+  if(hasPoints){
+    const flat = el.points.map(p => p.join(",")).join(" ");
+    row("顶点", `<input type="text" value="${flat}">`, e => {
+      try{
+        el.points = e.target.value.trim().split(/\s+/).map(s => s.split(",").map(Number));
+        el.attach = null;   // 手动改顶点 = 放弃吸附
+        drawHandles(); refreshList(); scheduleRender(300);
+      }catch(_){}
+    });
+  }
+  if(isConnector(el)){
+    const last = (el.points || []).length - 1;
+    const desc = [0, last].map(i => {
+      const a = (el.attach || [])[i];
+      const t = a && findByUid(a.ref);
+      return (i === 0 ? "起" : "终") + (t ? "→" + shapeName(t) : "·自由");
+    }).join("　");
+    const d = document.createElement("div");
+    d.className = "row";
+    d.innerHTML = `<label>吸附</label><span class="hint" style="flex:1">${desc}</span>`;
+    const btn = document.createElement("button");
+    btn.className = "btn"; btn.textContent = "解除";
+    btn.onclick = () => { el.attach = null; syncProps(); drawHandles(); scheduleRender(120); };
+    d.appendChild(btn);
+    body.appendChild(d);
+  }
+
+  ["fill","back","fore","edge"].forEach(k => {
+    if(el.style[k] === undefined && k === "fill") return;
+    const v = el.style[k] || "#ffffff";
+    row(k, `<input type="color" value="${v}">`, e => {
+      el.style[k] = e.target.value; scheduleRender(120);
+    });
+  });
+  if(el.style.width !== undefined || ["Line","PolyLine","Pipe"].includes(el.kind)){
+    row("线宽", `<input type="number" min="1" max="40" value="${el.style.width||1}">`,
+      e => { el.style.width = +e.target.value; scheduleRender(200); });
+  }
+  if(el.kind === "RefTemplate"){
+    // 模板选择
+    const sel = row("模板", `<select>${(TPL_CACHE||[]).map(t =>
+        `<option value="${t.path}"${el.template===t.path?" selected":""}>${t.path}</option>`
+      ).join("") || '<option value="">（加载中…）</option>'}</select>`,
+      e => { el.template = e.target.value; el.bind = {}; refreshList(); syncProps(); scheduleRender(200); });
+    // 位号绑定：按当前模板的占位符生成输入框
+    const tpl = (TPL_CACHE||[]).find(t => t.path === el.template);
+    if(tpl && tpl.slots){
+      const keys = Object.keys(tpl.slots);
+      if(keys.length){
+        const box = document.createElement("div");
+        box.innerHTML = `<div class="hint" style="margin:6px 0 4px">位号绑定（替换模板占位符）</div>`;
+        body.appendChild(box);
+        keys.forEach(k => {
+          row(k, `<input type="text" value="${(el.bind||{})[k] || ""}"
+                 placeholder="${tpl.slots[k][0]||''}">`, e => {
+            el.bind = el.bind || {};
+            const v = e.target.value.trim();
+            if(v) el.bind[k] = v; else delete el.bind[k];
+            refreshList(); scheduleRender(300);
+          });
+        });
+      } else {
+        const d = document.createElement("div");
+        d.className = "empty";
+        d.textContent = "该模板没有可绑定的位号占位符";
+        body.appendChild(d);
+      }
+    }
+    row("缩放", `<input type="number" step="0.1" min="0.1" max="4"
+             value="${el.scale||1}">`, e => {
+      el.scale = +e.target.value || 1; scheduleRender(200);
+    });
+  }
+  if(el.kind === "RoundRect"){
+    row("圆角", `<input type="number" min="0" max="200" value="${el.radius||0}">`,
+      e => { el.radius = +e.target.value; scheduleRender(200); });
+  }
+  if(el.kind === "Table"){
+    row("行数", `<input type="number" min="1" max="42" value="${el.rows||4}">`,
+      e => { el.rows = +e.target.value; refreshList(); scheduleRender(300); });
+    row("列数", `<input type="number" min="1" max="42" value="${el.cols||3}">`,
+      e => { el.cols = +e.target.value; refreshList(); scheduleRender(300); });
+  }
+  if(el.kind === "Group"){
+    const n = (el.children || []).length;
+    const d = document.createElement("div");
+    d.className = "empty";
+    d.textContent = `编组，含 ${n} 个子图元（点「解组」拆开）`;
+    body.appendChild(d);
+  }
+  row("图层", `<select>${S.layers.map(L =>
+      `<option value="${L.id}"${(el.layer||0)===L.id?" selected":""}>${L.name}</option>`
+    ).join("")}</select>`, e => {
+    el.layer = +e.target.value; refreshList(); scheduleRender(200);
+  });
+  if(hasText){
+    row("文本", `<input type="text" value="${el.text || el.caption || ""}">`, e => {
+      if(el.kind === "Text" || el.kind === "DataLink") el.text = e.target.value;
+      else el.caption = e.target.value;
+      refreshList(); scheduleRender(300);
+    });
+  }
+  if(el.kind === "Text"){
+    row("字号", `<input type="number" min="6" max="200" value="${el.size||16}">`,
+      e => { el.size = +e.target.value; scheduleRender(200); });
+  }
+  if(hasTag){
+    row("位号", `<input type="text" value="${el.tag||""}">`, e => {
+      el.tag = e.target.value; refreshList(); scheduleRender(300);
+    });
+  }
+}
+
+function shiftTo(el, x, y){
+  const b = shapeBBox(el);
+  moveShape(el, JSON.parse(JSON.stringify(el)), x - b.x1, y - b.y1);
+  syncAttachments();
+  drawHandles(); scheduleRender(200);
+}
+function setSize(el, w, h){
+  const b = shapeBBox(el);
+  resizeTo(el, b.x1, b.y1, b.x1 + w, b.y1 + h);
+  if(el.points && el.points.length === 2) resizeTo(el, b.x1, b.y1, b.x1+w, b.y1+h);
+  else if(!el.points) el.geom = {x1: b.x1, y1: b.y1, x2: b.x1+w, y2: b.y1+h};
+  else {
+    // 多点多边形：按比例缩放
+    const sx = b.x2-b.x1 ? w/(b.x2-b.x1) : 1, sy = b.y2-b.y1 ? h/(b.y2-b.y1) : 1;
+    el.points = el.points.map(([x,y]) => [Math.round(b.x1+(x-b.x1)*sx), Math.round(b.y1+(y-b.y1)*sy)]);
+  }
+  syncAttachments();
+  drawHandles(); scheduleRender(200);
+}
+
+// ============ 状态栏 / 提示 ============
+function updateStatus(){
+  $("stShapes").textContent = `图元 ${S.shapes.length}`;
+  $("stSel").textContent = S.sel >= 0 ? `选中 #${S.sel+1} ${S.shapes[S.sel].kind}` : "未选中";
+}
+function setMsg(t, cls){
+  const e = $("stMsg");
+  e.textContent = t; e.className = cls || "";
+}
+function toast(msg, isErr){
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = "show" + (isErr ? " err" : "");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.className = "", 2600);
+}
+
+// ============ 页面属性 ============
+["pgTitle","pgW","pgH"].forEach(id => {
+  $(id).addEventListener("input", () => {
+    S.page.title = $("pgTitle").value;
+    S.page.width = Math.max(200, +$("pgW").value || 1920);
+    S.page.height = Math.max(200, +$("pgH").value || 960);
+    applyZoom(); scheduleRender(400);
+  });
+});
+
+// ============ 顶栏动作 ============
+$("btnZoomIn").onclick = () => { S.zoom = Math.min(4, S.zoom*1.2); applyZoom(); };
+$("btnZoomOut").onclick = () => { S.zoom = Math.max(0.1, S.zoom/1.2); applyZoom(); };
+$("btnFit").onclick = fitZoom;
+$("btnRefresh").onclick = () => renderPreview();
+$("btnGroup").onclick = groupSelected;
+$("btnUngroup").onclick = ungroupSelected;
+
+$("btnImport").onclick = async () => {
+  const path = prompt("输入 .pic 完整路径（用于重构已有画面）", "");
+  if(!path) return;
+  try{
+    setMsg("导入中…");
+    const r = await fetch("/api/import", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({path}),
+    });
+    const j = await r.json();
+    if(!r.ok) throw new Error(j.detail || "导入失败");
+    // 导入到新文档
+    const name = (path.split(/[\\/]/).pop() || "导入").replace(/\.pic$/i, "") + "_重构";
+    S.docName = name;
+    $("docName").value = name;
+    S.page = j.page;
+    S.shapes = j.shapes || [];
+    prepareDoc();   // 赋 uid + 按端点位置推断吸附
+    S.sel = -1; S.multi = []; S.curLayer = 0;
+    S.layers = [{id:0, name:"图层 1", visible:true, locked:false}];
+    // 按导入图元的最大 layer 补齐图层列表
+    const maxL = Math.max(0, ...S.shapes.map(s => s.layer || 0));
+    for(let i = 1; i <= maxL; i++)
+      S.layers.push({id:i, name:"图层 "+(i+1), visible:true, locked:false});
+    $("pgTitle").value = S.page.title || "";
+    $("pgW").value = S.page.width; $("pgH").value = S.page.height;
+    fitZoom(); refreshList(); syncProps(); drawHandles();
+    scheduleRender(80);
+    if(j.imported === 0){
+      toast("没有可重建的图元。" + (j.warning || ""), true);
+    }else if(j.warning){
+      toast(`导入 ${j.imported} 个图元。${j.warning}`, true);
+    }else{
+      toast(`已导入 ${j.imported} 个图元`);
+    }
+  }catch(e){
+    toast("导入失败: " + e.message, true);
+    setMsg("导入失败", "err");
+  }
+};
+
+$("btnNew").onclick = async () => {
+  const name = prompt("新画面名称", "画面1");
+  if(!name) return;
+  S.docName = name; S.shapes = []; S.sel = -1;
+  $("docName").value = name;
+  refreshList(); syncProps(); drawHandles();
+  await fetch("/api/docs", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({name, page: S.page})});
+  scheduleRender(80);
+  toast("已新建 " + name);
+};
+
+$("btnOpen").onclick = async () => {
+  const r = await fetch("/api/docs");
+  const j = await r.json();
+  if(!j.docs.length){ toast("还没有保存过的画面", true); return; }
+  const names = j.docs.map(d => d.name);
+  const pick = prompt("打开哪个画面？\n" + names.join("\n"), names[0]);
+  if(!pick || !names.includes(pick)) return;
+  loadDoc(pick);
+};
+
+async function loadDoc(name){
+  const r = await fetch(`/api/docs/${encodeURIComponent(name)}`);
+  if(!r.ok){ toast("载入失败", true); return; }
+  const doc = await r.json();
+  S.docName = doc.name || name;
+  S.page = doc.page || S.page;
+  S.shapes = doc.shapes || [];
+  prepareDoc();   // 旧文档无 uid/吸附信息时补齐
+  S.sel = -1;
+  $("docName").value = S.docName;
+  $("pgTitle").value = S.page.title || "";
+  $("pgW").value = S.page.width; $("pgH").value = S.page.height;
+  fitZoom(); refreshList(); syncProps(); drawHandles();
+  scheduleRender(60);
+  toast("已载入 " + S.docName);
+}
+
+$("docName").addEventListener("change", () => {
+  S.docName = $("docName").value.trim() || "未命名";
+  $("stDoc").textContent = S.docName;
+});
+
+$("btnExport").onclick = async () => {
+  // 先保存文档，再导出
+  try{
+    setMsg("保存中…");
+    await fetch(`/api/docs/${encodeURIComponent(S.docName)}`, {
+      method: "PUT", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(docPayload()),
+    });
+    setMsg("导出中…");
+    const r = await fetch(`/api/docs/${encodeURIComponent(S.docName)}/export`, {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(docPayload()),
+    });
+    const j = await r.json();
+    if(!r.ok) throw new Error(j.detail || "导出失败");
+    toast(`已导出 ${j.size} B（${j.shapes} 图元，副本后缀 ${j.suffix}）`);
+    setMsg(`导出 ${j.size} B`, "ok");
+  }catch(e){
+    toast("导出失败: " + e.message, true);
+    setMsg("导出失败", "err");
+  }
+};
+
+// ============ 启动 ============
+(async function init(){
+  fitZoom();
+  applyZoom();
+  $("pgW").value = S.page.width; $("pgH").value = S.page.height;
+  $("stDoc").textContent = S.docName;
+  await loadTemplates();
+  // 无限画布用 ?doc=名字 让本页直接载入指定文档
+  const openName = new URLSearchParams(location.search).get("doc");
+  if(openName){
+    await loadDoc(openName);
+  }else{
+    await renderPreview();
+  }
+  refreshList();
+})();
+</script>
+</body>
+</html>
