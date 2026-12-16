@@ -32,17 +32,9 @@ SUPCON（中控）DCS **VisualField** 的 `.template` 模板是私有二进制�
 
 ## 快速开始
 
-### 可执行文件
+### 运行
 
-双击 [`模板处理工具.exe`](模板处理工具.exe)，无需 Python。
-
-> exe 打包时配置了 `runtime_tmpdir='.'`，启动会在**自身所在目录**解出临时目录。
-> 请放在可写路径（桌面 / 文档 / U 盘），别放 `C:\Program Files\`。
-> 杀软误报时加白名单即可。
-
-### 源码
-
-双击 [`启动.bat`](启动.bat)，或：
+双击 [`启动.bat`](启动.bat) 即可（会先校验 Python 与 tkinter），或：
 
 ```bash
 cd src
@@ -158,21 +150,17 @@ foreColor (边缘)  →  backColor (中心)  →  foreColor (边缘)
 
 ```
 模板处理/
-├── 模板处理工具.exe         成品（10-23 打包，不含后来的 XML 导出按钮）
 ├── 启动.bat                 源码入口
 ├── README.md                本文件
-├── docs/
-│   ├── 开发日志.md           迭代记录、架构决策、踩坑复盘
-│   ├── 使用说明.txt          面向最终用户
-│   └── 产品页.html           产品介绍页
-├── src/
-│   ├── 模板处理工具.pyw      GUI 入口 · 界面 · 交互编排
-│   ├── 模板处理工具.spec     PyInstaller 配置
-│   ├── sdff/                自研解析 / 渲染核心
-│   └── sdfx/                原始结构导出（XML / JSON）
-├── bridge/                  C++ 逆向工作区（历史）
-└── _归档_模板处理工具_接口版_20261210.zip
+├── .gitignore
+└── src/
+    ├── 模板处理工具.pyw      GUI 入口 · 界面 · 交互编排
+    ├── 模板处理工具.spec     PyInstaller 配置
+    ├── sdff/                自研解析 / 渲染核心（8 个 py）
+    └── sdfx/                原始结构导出（XML / JSON，10 个 py）
 ```
+
+exe 不进仓库，需要分发时按 [构建](#构建) 现场打包。
 
 代码行数：
 
@@ -192,8 +180,8 @@ foreColor (边缘)  →  backColor (中心)  →  foreColor (边缘)
 
 `sdff` 与 `sdfx` 互不依赖：前者改二进制，后者只读导出。
 
-> 接口版（走官方 `SDFF2XMLD.exe`）已归档为 zip。它卡在"exe 只能在原安装目录跑"，
-> 需要 `SDFF2XML_HOME` 环境变量；日常用本版就好。
+> 接口版（走官方 `SDFF2XMLD.exe`）已废弃：它卡在"exe 只能在原安装目录跑"，
+> 需要 `SDFF2XML_HOME` 环境变量，归档包也已移出本目录。日常用本版就好。
 
 ---
 
@@ -285,12 +273,6 @@ Text       文本内容
 | 依赖管理 | 核心零第三方依赖；可选能力必须提供降级路径 |
 
 ---
-
-## 相关文档
-
-- [`docs/开发日志.md`](docs/开发日志.md) — 完整迭代与架构决策
-- [`docs/使用说明.txt`](docs/使用说明.txt) — 最终用户操作步骤
-- [`docs/产品页.html`](docs/产品页.html) — 产品介绍
 
 ## 许可
 
